@@ -13,6 +13,12 @@
 - The scaled HUD gets its own display layer even when the game has 4K saved as its resolution, aimed at the pixelated HUD at 3440x1440 (#1046).
 
 ### Graphics and stability
+- Shaders are translated again once after this update.
+- Radeon: keep direct sunlight where the AMD compiler miscompiles a negated branch (PR #1158), remove rectangular shading blocks (PR #1159) and black shadow patches from fast float math (PR #1157, `LARP_AMD_FAST_FP=1` turns it back on), and fix corrupted ped and animal ray-traced reflections (PR #1162). Thanks to VGLALALA and iceboerg00.
+- Keep hoisted heap slot reads inside their stride check (PR #1066). Thanks to dfendr and Bruno Magalhaes.
+- Fix dual-source blend state on single-target pipelines and keep the minimum LOD on cube maps (PR #1043). Thanks to TokyoMkt.
+- Skip the MFG Unlocker on RTX 50 cards, which have multi frame generation already (PR #986). Thanks to Yazan26.
+- Less repeated preparation: three placement and recording switches no longer discard the warm pipeline list (PR #1097), and streaming bursts merge asked page ranges once (PR #1019).
 - Keep the 40 FPS frame interval at boot and after display changes (PR #1073, #1023). Thanks to Anon0ne.
 - Radeon: in-place ray tracing structure updates keep the flags of the build they update (PR #1160). Thanks to VGLALALA.
 - FSR drops its history after a skipped or failed upscale instead of blending with stale frames (PR #1143). Thanks to ilovetoscam.
