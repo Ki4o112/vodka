@@ -378,7 +378,14 @@ static PRESSURE_LEVEL: AtomicU64 = AtomicU64::new(0);
 /// The frame the pressure was last stepped in.
 static PRESSURE_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The pressure and the refusal count at its last step.
-static PRESSURE: Mutex<(Pressure, u64)> = Mutex::new((Pressure::NEW, 0));
+static PRESSURE: Mutex<(Pressure, u64, u64)> = Mutex::new((Pressure::NEW, 0, 0));
+
+/// The refusals the streaming pressure answers. One for the budget is no shortage while the elastic budget
+/// is still rising: thinning for it left far textures blurred with gigabytes of the card free (#962). One
+/// for anything else (the arena's space) still is.
+fn shortage(refused: u64, for_budget: u64, growing: bool) -> u64 {
+    if growing { refused.saturating_sub(for_budget) } else { refused }
+}
 
 /// Steps the pressure once for the title's frame `frame`; called as the
 /// frame begins (`crate::frame`). A second call for the same frame does
@@ -391,15 +398,20 @@ pub(crate) fn pressure_tick(frame: u64) {
     }
     let Some((refused_total, used, budget)) = crate::pager::pressure_sample() else { return };
     let Ok(mut g) = PRESSURE.try_lock() else { return };
-    let (p, seen) = &mut *g;
+    let (p, seen, seen_for_budget) = &mut *g;
     let refused = refused_total.saturating_sub(*seen);
     *seen = refused_total;
+    let for_budget_total = crate::pager::budget_refusals();
+    let for_budget = for_budget_total.saturating_sub(*seen_for_budget);
+    *seen_for_budget = for_budget_total;
     let card_over = figures().is_some_and(|f| f.used > f.target());
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     if frame % SUMMARY_FRAMES == 0 {
         summary(p.level, used, budget, refused);
     }
-    if let Some(level) = p.step(Sample { refused, pool_milli, card_over }) {
+    let growing = figures().is_some_and(|f| crate::pager::elastic_can_grow(f.used, texture_heap_room(), f.target()));
+    let short = shortage(refused, for_budget, growing);
+    if let Some(level) = p.step(Sample { refused: short, pool_milli, card_over }) {
         PRESSURE_LEVEL.store(u64::from(level), Relaxed);
         tracing::info!(
             level,
@@ -681,6 +693,14 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1 << 30;
+
+    #[test]
+    fn only_refusals_for_the_budget_are_covered_by_it_rising() {
+        assert_eq!(shortage(10, 10, true), 0);
+        assert_eq!(shortage(10, 4, true), 6, "space refusals still count while the budget can rise");
+        assert_eq!(shortage(10, 10, false), 10);
+        assert_eq!(shortage(3, 5, true), 0);
+    }
     /// A Series S-like budget: what the system gives an 8 GB card.
     const EIGHT_GB_BUDGET: u64 = 71 * GIB / 10;
 

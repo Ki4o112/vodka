@@ -697,6 +697,7 @@ export default {
   "Reduces input delay. Turn off if you see horizontal lines.": "Giriş gecikmesini azaltır. Yatay çizgiler görürseniz kapatın.",
   "Reduces noise in reflections and lighting on RTX cards.": "RTX kartlarda yansıma ve aydınlatmadaki gürültüyü azaltır.",
   "Reduces the delay between input and what you see.": "Komutunuzla ekrandaki tepki arasındaki gecikmeyi azaltır.",
+  "Shifts each finished frame to your latest mouse aim just before it is shown. Needs NVIDIA’s nvngx_latewarp.dll in the dlss folder and does nothing with frame generation on. Experimental.": "Tamamlanan her kareyi, gösterilmeden hemen önce en son fare nişanınıza göre kaydırır. dlss klasöründe NVIDIA’nın nvngx_latewarp.dll dosyasını gerektirir ve kare üretimi açıkken bir şey yapmaz. Deneysel.",
   "Reflection quality": "Yansıma kalitesi",
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 Frame Warp (deneysel)",
   "Refresh": "Yenile",

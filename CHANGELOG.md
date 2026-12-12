@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Keyboard and mouse
+- Closing the F10 menu can no longer leave the game without input for good: it waits for a release for two seconds at most, then gives the input back and logs what still read as held (#1078). Not yet confirmed in game.
+
+### Ultrawide
+- The scaled HUD gets its own display layer even when the game has 4K saved as its resolution, aimed at the pixelated HUD at 3440x1440 (#1046). Not yet confirmed in game.
+
+### Graphics and stability
+- Series S below native resolution: Focus no longer draws coloured blocks over the picture. Render targets the game discards and only reads are cleared to zero, as on the console (#1076; ported from larpcity/larp#4307 and #6026). Not yet confirmed in game.
+- Launcher: a configured shader-replace folder that holds no shaders no longer drops the replacement shaders without a word; the folder next to vodka.exe is used and the console says so (#1077).
+- The log names the shaders being compiled when memory runs low while preparing shaders (#1079).
+- The replacement shaders read the ninth lighting tile column bit, matching the ultrawide rewrite for renders over 4096 pixels wide (shader part of PR #303).
+- Atmospheric fog no longer leaves rectangles of the previous sky while panning past a bright sky (#271).
+- Dual-source blending no longer fails pipeline creation (PR #1043, its pipeline half).
+- XMA audio quantisation extensions are read correctly (PR #1020).
+- Startup no longer crashes when the NVIDIA model cache is inaccessible (PR #979), and read-back submissions stay whole (PR #1048).
+- Fewer stalls on CPUs with 8 or fewer threads (PR #1052, #1007).
+
+### Performance
+- Far textures are no longer thinned while the texture pool budget is still growing with memory free on the card (#962).
+- The DLSS feature is kept when the game rebuilds its upscaler at the same sizes, instead of being made again; the log records how long making one takes (#962).
+
+### Latency
+- Reflex 2 Frame Warp (experimental, off by default) is now listed in the launcher and the F10 menu. It needs NVIDIA's nvngx_latewarp.dll, which VODKA does not ship, and does nothing while frame generation is on.
+
 ## 0.7.0 - Camera controls, background saves and experimental Radeon support
 
 ### Camera and launcher

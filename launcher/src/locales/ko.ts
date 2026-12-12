@@ -836,6 +836,7 @@ export default {
   "Reduces input latency, especially helpful with DLSS Frame Generation.": "입력 지연을 줄여 주며, 특히 DLSS 프레임 생성과 함께 사용할 때 효과적입니다.",
   "Reduces noise in reflections and lighting on RTX cards.": "RTX 그래픽 카드에서 반사와 조명의 노이즈를 줄입니다.",
   "Reduces the delay between input and what you see.": "입력이 화면에 반영되기까지 걸리는 시간을 줄입니다.",
+  "Shifts each finished frame to your latest mouse aim just before it is shown. Needs NVIDIA’s nvngx_latewarp.dll in the dlss folder and does nothing with frame generation on. Experimental.": "완성된 각 프레임을 표시하기 직전에 최신 마우스 조준에 맞춰 이동합니다. dlss 폴더에 NVIDIA의 nvngx_latewarp.dll이 필요하며 프레임 생성이 켜져 있으면 작동하지 않습니다. 실험 기능입니다.",
   "Reflection quality": "반사 품질",
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 프레임 워프 (실험적)",
   "Refresh": "새로고침",

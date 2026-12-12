@@ -864,6 +864,7 @@ export default {
   "Reduces input latency, especially helpful with DLSS Frame Generation.": "Réduit la latence d’entrée, surtout utile avec la génération d’images DLSS.",
   "Reduces noise in reflections and lighting on RTX cards.": "Réduit le bruit des reflets et de l’éclairage sur les cartes RTX.",
   "Reduces the delay between input and what you see.": "Réduit le délai entre vos actions et leur affichage à l’écran.",
+  "Shifts each finished frame to your latest mouse aim just before it is shown. Needs NVIDIA’s nvngx_latewarp.dll in the dlss folder and does nothing with frame generation on. Experimental.": "Décale chaque image terminée vers votre dernière visée à la souris juste avant son affichage. Nécessite nvngx_latewarp.dll de NVIDIA dans le dossier dlss et reste sans effet avec la génération d’images. Expérimental.",
   "Reflection quality": "Qualité des reflets",
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 Frame Warp (expérimental)",
   "Reload": "Recharger",

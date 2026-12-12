@@ -989,6 +989,17 @@ fn any_size() -> bool {
     ANY_SIZE.get().is_some_and(|patched| patched())
 }
 
+/// Set when `larp-ultrawide` lays the UI out at a size other than the output
+/// (`apps/larp` mods; it counts once [`any_size`] says the patches are in).
+static SCALED_UI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The UI then gets its own plane whatever output size the title saved: at a
+/// saved 4K the title would instead shrink the larger UI over its picture
+/// itself, which drew the HUD pixelated at 3440x1440 (#1046).
+pub fn scaled_ui() {
+    SCALED_UI.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The largest of the title's own sizes inside `w` x `h` (the smallest of
 /// them when none fits).
 fn listed_within(w: u32, h: u32) -> (u32, u32) {
@@ -1042,7 +1053,11 @@ unsafe fn ui_layout(block: *mut u8, first: bool) {
         }
         match *run {
             (0, _) | (_, 0) => {}
-            (3840, 2160) => write(block, 0x638, Kind::Bool, 0.0),
+            (3840, 2160)
+                if !(SCALED_UI.load(std::sync::atomic::Ordering::Relaxed) && any_size()) =>
+            {
+                write(block, 0x638, Kind::Bool, 0.0)
+            }
             _ => {
                 write(block, 0x638, Kind::Bool, 1.0);
                 write(block, 0x63C, Kind::U32, 3840.0);
@@ -1239,7 +1254,7 @@ mod tests {
             input(0, false);
         };
         let row = SETTINGS.iter()
-            .filter(|s| s.page == larp_game::settings::Page::Picture && !s.at_launch() && !s.ini_only())
+            .filter(|s| s.page == larp_game::settings::Page::Picture && !s.at_launch())
             .position(|s| s.target == Target::PanelScale)
             .unwrap();
         press(TOGGLE);

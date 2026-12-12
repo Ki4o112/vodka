@@ -636,6 +636,16 @@ pub fn resolve_shader_replace_dir(config: &Config, root: &Path) -> Option<PathBu
         .find(|p| p.is_dir())
 }
 
+/// The `shader-replace` folder next to vodka.exe, when the configured one holds no shader at all (the install
+/// folder picked in its place): without the replacements some programs do not run and mirrors, glass and eyes
+/// render wrong (#1077). A folder with any pack in it, VODKA's or not, is the user's choice and stays.
+pub fn shipped_instead(configured: &Path, root: &Path) -> Option<PathBuf> {
+    let chosen = audit_shader_replace(configured);
+    let shipped = root.join("shader-replace");
+    (chosen.vodka_files == 0 && chosen.foreign_dxil == 0 && audit_shader_replace(&shipped).vodka_files > 0)
+        .then_some(shipped)
+}
+
 /// Match the shader filenames packaged by scripts/build-release.ps1.
 pub(crate) fn release_shader_name(name: &str) -> bool {
     let mut parts = name.split('.');
@@ -1370,6 +1380,21 @@ mod tests {
         assert_eq!(check.status, Status::Warn);
         assert!(check.detail.contains("1 missing"));
         assert!(check.fix.is_none());
+    }
+
+    #[test]
+    fn a_configured_folder_with_no_shaders_gives_way_to_the_shipped_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let shipped = temp.path().join("shader-replace");
+        fs::create_dir(&shipped).unwrap();
+        fs::write(shipped.join(SHIPPED_SHADERS[0]), b"x").unwrap();
+        // The install folder itself, picked by mistake.
+        assert_eq!(shipped_instead(temp.path(), temp.path()), Some(shipped.clone()));
+        assert_eq!(shipped_instead(&shipped, temp.path()), None);
+        let other = temp.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("0123456789abcdef.compute.dxil"), b"x").unwrap();
+        assert_eq!(shipped_instead(&other, temp.path()), None, "another pack stays the user's choice");
     }
 
     #[test]

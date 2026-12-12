@@ -825,6 +825,7 @@ export default {
   "Reduces input latency, especially helpful with DLSS Frame Generation.": "减少输入延迟，尤其适合搭配 DLSS 帧生成。",
   "Reduces noise in reflections and lighting on RTX cards.": "减少 RTX 显卡上的反射和光照噪点。",
   "Reduces the delay between input and what you see.": "缩短从操作到画面响应的时间。",
+  "Shifts each finished frame to your latest mouse aim just before it is shown. Needs NVIDIA’s nvngx_latewarp.dll in the dlss folder and does nothing with frame generation on. Experimental.": "在画面显示前，将每个已完成的帧按最新的鼠标瞄准进行偏移。需要在 dlss 文件夹中放入 NVIDIA 的 nvngx_latewarp.dll，开启帧生成时无效。实验性功能。",
   "Reflection quality": "反射质量",
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 帧变换（实验性）",
   "Refresh": "刷新",

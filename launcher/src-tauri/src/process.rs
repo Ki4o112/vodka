@@ -116,6 +116,12 @@ fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
     let Some(dir) = crate::pcsetup::resolve_shader_replace_dir(config, root) else {
         return;
     };
+    if crate::pcsetup::shipped_instead(&dir, root).is_some() {
+        output.note(
+            "Warning: the shader-replace folder set in Settings -> Advanced holds no shaders; the one next to vodka.exe is used instead. Clear that setting.",
+        );
+        return;
+    }
     let audit = crate::pcsetup::audit_shader_replace(&dir);
     if audit.foreign_files.is_empty() {
         return;
@@ -389,7 +395,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
                 paths.shader_replace.display()
             );
         }
-        Some(paths.shader_replace.clone())
+        Some(crate::pcsetup::shipped_instead(&paths.shader_replace, root).unwrap_or_else(|| paths.shader_replace.clone()))
     } else {
         [root.join("shader-replace"), source_shaders]
             .into_iter()

@@ -1464,6 +1464,12 @@ fn title_use() -> (u64, u64) {
     unsafe { ((t.used as *const u64).read_volatile(), (t.budget as *const u64).read_volatile()) }
 }
 
+/// Hand-outs refused for the title's budget since the start: the part of [`pressure_sample`]'s count that
+/// raising the budget answers.
+pub(crate) fn budget_refusals() -> u64 {
+    REFUSED_FOR_BUDGET.load(Relaxed)
+}
+
 /// The streamed pool as the streaming pressure reads it: hand-outs refused
 /// since the start, and the title's pool use and budget in bytes. `None`
 /// before the arena is open (the title's counters are not known yet).
@@ -1517,6 +1523,18 @@ fn elastic_arm(arena: u64) {
     ELASTIC_MOST.store(own.max(arena), Relaxed);
 }
 
+/// Whether the budget still has somewhere to rise to: below the arena's size, with the card under its target.
+fn may_rise(budget: u64, most: u64, card: u64, room: u64, target: u64) -> bool {
+    budget < most && card.saturating_sub(room) + ELASTIC_STEP <= target
+}
+
+/// Whether refusals for the budget are still being answered by raising it (#962).
+pub(crate) fn elastic_can_grow(card: u64, room: u64, target: u64) -> bool {
+    ELASTIC_BASE.load(Relaxed) != 0
+        && ARENA[1].load(Relaxed) != 0
+        && may_rise(title_use().1, ELASTIC_MOST.load(Relaxed), card, room, target)
+}
+
 /// The elastic budget's next value: `budget` now, `base` and `most` its
 /// bounds, the pool's use `used`, refusals for the budget this frame,
 /// `calm` frames without any, and the card's use against its target, of it
@@ -1533,7 +1551,7 @@ fn elastic_next(
     room: u64,
     target: u64,
 ) -> u64 {
-    if refused > 0 && card.saturating_sub(room) + ELASTIC_STEP <= target && budget < most {
+    if refused > 0 && may_rise(budget, most, card, room, target) {
         return (budget + ELASTIC_STEP).min(most);
     }
     if budget > base && refused == 0 && (calm >= ELASTIC_CALM || card > target) {
@@ -1682,6 +1700,14 @@ mod tests {
             map[4 + 3 * i] = size;
         }
         map
+    }
+
+    #[test]
+    fn refusals_are_a_shortage_only_where_the_budget_cannot_rise() {
+        const GIB: u64 = 1 << 30;
+        assert!(may_rise(4 * GIB, 8 * GIB, 12 * GIB, 0, 22 * GIB));
+        assert!(!may_rise(8 * GIB, 8 * GIB, 12 * GIB, 0, 22 * GIB), "at the arena's size");
+        assert!(!may_rise(4 * GIB, 8 * GIB, 22 * GIB, 0, 22 * GIB), "the card is full");
     }
 
     #[test]

@@ -858,6 +858,7 @@ export default {
   "Reduces input latency, especially helpful with DLSS Frame Generation.": "Снижает задержку ввода. Особенно полезно при генерации кадров DLSS.",
   "Reduces noise in reflections and lighting on RTX cards.": "Уменьшает шум в отражениях и освещении на видеокартах RTX.",
   "Reduces the delay between input and what you see.": "Сокращает задержку между нажатием и действием на экране.",
+  "Shifts each finished frame to your latest mouse aim just before it is shown. Needs NVIDIA’s nvngx_latewarp.dll in the dlss folder and does nothing with frame generation on. Experimental.": "Перед самым показом сдвигает каждый готовый кадр по последнему движению мыши. Требует nvngx_latewarp.dll от NVIDIA в папке dlss и не действует при включённой генерации кадров. Экспериментально.",
   "Reflection quality": "Качество отражений",
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 Frame Warp (экспериментально)",
   "Refresh": "Обновить",

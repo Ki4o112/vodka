@@ -703,6 +703,7 @@ export default {
   "Reduces input delay. Turn off if you see horizontal lines.": "Reduce la latencia de entrada. Desactívalo si ves líneas horizontales.",
   "Reduces noise in reflections and lighting on RTX cards.": "Reduce el ruido en los reflejos y la iluminación en tarjetas RTX.",
   "Reduces the delay between input and what you see.": "Reduce el tiempo entre tus acciones y la respuesta en pantalla.",
+  "Shifts each finished frame to your latest mouse aim just before it is shown. Needs NVIDIA’s nvngx_latewarp.dll in the dlss folder and does nothing with frame generation on. Experimental.": "Desplaza cada fotograma terminado hacia tu último movimiento del ratón justo antes de mostrarlo. Necesita nvngx_latewarp.dll de NVIDIA en la carpeta dlss y no hace nada con la generación de fotogramas activada. Experimental.",
   "Reflection quality": "Calidad de los reflejos",
   "Reflex 2 Frame Warp (Experimental)": "Reflex 2 Frame Warp (experimental)",
   "Reload": "Recargar",
