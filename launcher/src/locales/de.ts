@@ -563,6 +563,8 @@ export default {
   "NVIDIA Driver Shader Profile": "NVIDIA-Treiberprofil für Shader",
   "NVIDIA Shader Profile finished": "NVIDIA-Shader-Profil angewendet",
   "NVIDIA driver": "NVIDIA-Treiber",
+  "AMD driver": "AMD-Treiber",
+  "Version {0}. Update to AMD Adrenalin 26.11.2 or newer: older drivers can hang while preparing shaders on RX 6000 cards.": "Version {0}. Aktualisiere auf AMD Adrenalin 26.11.2 oder neuer: Ältere Treiber können auf RX-6000-Karten beim Vorbereiten der Shader hängen bleiben.",
   "NVIDIA shader cache profile": "NVIDIA-Profil für den Shader-Cache",
   "NVIDIA shader profile needs no changes": "Das NVIDIA-Shader-Profil benötigt keine Änderungen",
   "NVIDIA shader profile requires administrator rights": "Für das NVIDIA-Shader-Profil sind Administratorrechte erforderlich",

@@ -638,6 +638,8 @@ export default {
   "NVIDIA Driver Shader Profile": "NVIDIA 驅動著色器設定檔",
   "NVIDIA Shader Profile finished": "NVIDIA 著色器配置已完成",
   "NVIDIA driver": "NVIDIA 驅動程式",
+  "AMD driver": "AMD 驅動程式",
+  "Version {0}. Update to AMD Adrenalin 26.11.2 or newer: older drivers can hang while preparing shaders on RX 6000 cards.": "版本 {0}。請更新至 AMD Adrenalin 26.11.2 或更新版本：舊版驅動程式在 RX 6000 顯示卡上準備著色器時可能卡住。",
   "NVIDIA shader cache profile": "NVIDIA 著色器快取設定檔",
   "NVIDIA shader cache profile applied.": "已套用 NVIDIA 著色器快取設定檔。",
   "NVIDIA shader profile needs no changes": "NVIDIA 著色器配置無需修改",

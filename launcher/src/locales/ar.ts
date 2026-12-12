@@ -546,6 +546,8 @@ export default {
   "NVIDIA Driver Shader Profile": "ملف تعريف المظللات لبرنامج تشغيل NVIDIA",
   "NVIDIA Shader Profile finished": "اكتمل تطبيق ملف تعريف مظللات NVIDIA",
   "NVIDIA driver": "برنامج تشغيل NVIDIA",
+  "AMD driver": "تعريف AMD",
+  "Version {0}. Update to AMD Adrenalin 26.11.2 or newer: older drivers can hang while preparing shaders on RX 6000 cards.": "الإصدار {0}. حدّث إلى AMD Adrenalin 26.11.2 أو أحدث: قد تتوقف التعريفات الأقدم أثناء تجهيز المظللات على بطاقات RX 6000.",
   "NVIDIA shader cache profile": "ملف تعريف التخزين المؤقت لمظللات NVIDIA",
   "NVIDIA shader profile needs no changes": "لا يلزم تعديل ملف تعريف مظللات NVIDIA",
   "NVIDIA shader profile requires administrator rights": "يتطلب ملف تعريف مظللات NVIDIA صلاحيات المسؤول",

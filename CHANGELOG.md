@@ -38,6 +38,7 @@
 
 ### Launcher
 - PC Setup flags graphics cards without DXR 1.1 ray tracing (GeForce GTX and GT, Radeon before RX 6000), which render the world black or invisible (#1190, #1094).
+- PC Setup suggests AMD Adrenalin 26.11.2 on RX 6000 cards with an older driver, where preparing shaders can hang (#1142).
 - The launcher opens maximized again if it was closed maximized (#1150).
 - Edit the bindings file that Play really uses when the game folder is read-only (PR #1110).
 - Keep Mouse4 off Focus when an older `bindings.ini` already uses it (PR #1180).

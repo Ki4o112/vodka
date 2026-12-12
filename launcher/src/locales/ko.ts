@@ -628,6 +628,8 @@ export default {
   "NVIDIA Driver Shader Profile": "NVIDIA 드라이버 셰이더 프로필",
   "NVIDIA Shader Profile finished": "NVIDIA 셰이더 프로필 적용 완료",
   "NVIDIA driver": "NVIDIA 드라이버",
+  "AMD driver": "AMD 드라이버",
+  "Version {0}. Update to AMD Adrenalin 26.11.2 or newer: older drivers can hang while preparing shaders on RX 6000 cards.": "버전 {0}. AMD Adrenalin 26.11.2 이상으로 업데이트하세요. 이전 드라이버는 RX 6000 카드에서 셰이더를 준비하는 동안 멈출 수 있습니다.",
   "NVIDIA shader cache profile": "NVIDIA 셰이더 캐시 프로필",
   "NVIDIA shader cache profile applied.": "NVIDIA 셰이더 캐시 프로필을 적용했습니다.",
   "NVIDIA shader profile needs no changes": "NVIDIA 셰이더 프로필 변경 불필요",

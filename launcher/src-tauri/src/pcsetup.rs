@@ -139,6 +139,8 @@ struct Facts {
     vram_gb: f64,
     /// NVIDIA's driver version (e.g. 572.16), from the user-mode driver version.
     nvidia_driver: Option<(u32, u32)>,
+    /// AMD's user-mode driver version (e.g. 32.0.21045.29003), as Device Manager names it.
+    amd_driver: Option<u64>,
     /// Hardware (non-software) adapters.
     adapters: usize,
     ram_gb: f64,
@@ -182,9 +184,11 @@ fn facts() -> Facts {
                 facts.gpu = String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned();
                 facts.vendor = desc.VendorId;
                 facts.vram_gb = desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64;
-                if desc.VendorId == 0x10de {
-                    if let Ok(umd) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
-                        facts.nvidia_driver = Some(nvidia_version(umd as u64));
+                if let Ok(umd) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
+                    match desc.VendorId {
+                        0x10de => facts.nvidia_driver = Some(nvidia_version(umd as u64)),
+                        0x1002 => facts.amd_driver = Some(umd as u64),
+                        _ => {}
                     }
                 }
             }
@@ -393,6 +397,26 @@ fn lacks_dxr11(vendor: u32, name: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// The AMD driver from which RX 6000 cards are reported to prepare shaders without hanging
+/// (Adrenalin 26.11.2, #1142).
+const MIN_RDNA2_DRIVER: [u64; 4] = [32, 0, 21045, 29003];
+
+fn check_amd_driver(facts: &Facts) -> Option<Check> {
+    let umd = facts.amd_driver?;
+    let name = facts.gpu.to_ascii_uppercase();
+    let rdna2 = name.split_once("RX 6").is_some_and(|(_, model)| model.bytes().take_while(u8::is_ascii_digit).count() == 3);
+    let version = [48, 32, 16, 0].map(|shift| (umd >> shift) & 0xffff);
+    (rdna2 && version < MIN_RDNA2_DRIVER).then(|| {
+        let [a, b, c, d] = version;
+        Check::new(
+            "driver",
+            "AMD driver",
+            Status::Warn,
+            format!("Version {a}.{b}.{c}.{d}. Update to AMD Adrenalin 26.11.2 or newer: older drivers can hang while preparing shaders on RX 6000 cards."),
+        )
+    })
 }
 
 fn check_driver(facts: &Facts) -> Option<Check> {
@@ -878,6 +902,7 @@ pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) ->
     let exe = &config.paths.larp_exe;
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
+    checks.extend(check_amd_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
     checks.push(check_pagefile(&facts));
     if let Some(reason) = crate::cpu::incompatibility(exe) {
@@ -1173,6 +1198,21 @@ mod tests {
         let missing = check_game_files(temp.path());
         assert_eq!(missing.status, Status::Bad);
         assert!(missing.detail.contains(GAME_FILES[0].1));
+    }
+
+    #[test]
+    fn old_amd_drivers_are_flagged_on_rx_6000_only() {
+        let umd = |c: u64, d: u64| Some(32 << 48 | c << 16 | d);
+        let check = |gpu: &str, amd_driver| check_amd_driver(&Facts { gpu: gpu.into(), amd_driver, ..Facts::default() });
+        let old = check("AMD Radeon RX 6900 XT", umd(21045, 26001)).expect("old driver");
+        assert_eq!(old.status, Status::Warn);
+        assert!(old.detail.starts_with("Version 32.0.21045.26001. "), "{}", old.detail);
+        assert!(check("AMD Radeon RX 6600M", umd(21043, 99999 % 65536)).is_some());
+        assert!(check("AMD Radeon RX 6900 XT", umd(21045, 29003)).is_none());
+        assert!(check("AMD Radeon RX 6900 XT", umd(23002, 1)).is_none());
+        assert!(check("AMD Radeon RX 7900 XT", umd(21045, 26001)).is_none());
+        assert!(check("AMD Radeon RX 580 Series", umd(21045, 26001)).is_none());
+        assert!(check("AMD Radeon RX 6900 XT", None).is_none());
     }
 
     #[test]
