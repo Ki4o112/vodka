@@ -47,6 +47,7 @@ export default {
   "360° RS": "Prawy drążek 360°",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR generuje jedną dodatkową klatkę (2×) na dowolnej karcie graficznej.",
   "AMD Radeon (Experimental)": "AMD Radeon (obsługa eksperymentalna)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "Brak ray tracingu DXR 1.1: świat może być czarny lub niewidoczny.",
   "AMD support is experimental.": "Obsługa kart AMD jest eksperymentalna.",
   "Accent": "Akcent",
   "Accent Text": "Tekst na tle akcentu",

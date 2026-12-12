@@ -47,6 +47,7 @@ export default {
   "360° RS": "Analógico direito 360°",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "O AMD FSR insere 1 quadro gerado (2×) em qualquer GPU.",
   "AMD Radeon (Experimental)": "AMD Radeon (experimental)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "Sem ray tracing DXR 1.1: o mundo pode aparecer preto ou invisível.",
   "AMD support is experimental.": "O suporte a placas AMD é experimental.",
   "Accent": "Cor de destaque",
   "Accent Text": "Texto sobre a cor de destaque",

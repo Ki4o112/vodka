@@ -55,6 +55,8 @@ export function backendText(source: string): string {
   if (/^Could not read a valid header from .*\. Check the game folder and verify the executable\.$/.test(source)) {
     return t('Check the game folder and verify the executable.')
   }
+  const noDxr = 'No DXR 1.1 ray tracing: the world can render black or invisible.'
+  if (source.endsWith(` · ${noDxr}`)) return source.slice(0, -noDxr.length) + t(noDxr)
   if (source.endsWith(' · AMD Radeon (Experimental)')) {
     return source.replace(/AMD Radeon \(Experimental\)$/, () => t('AMD Radeon (Experimental)'))
   }

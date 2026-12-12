@@ -46,6 +46,7 @@ export default {
   "A second sharpening strength, of the advanced part; no reader of it was found.": "高级设置中的另一项锐化强度，尚未发现读取此值的代码。",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR 适用于所有显卡，每两帧之间插入一帧（2×）。",
   "AMD Radeon (Experimental)": "AMD Radeon（实验性）",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "不支持 DXR 1.1 光线追踪：游戏世界可能显示为黑色或不可见。",
   "AMD support is experimental.": "对 AMD 显卡的支持仍处于实验阶段。",
   "Accent": "强调色",
   "Accent Text": "强调色上的文字",

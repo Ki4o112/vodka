@@ -49,6 +49,7 @@ export default {
   "A second sharpening strength, of the advanced part; no reader of it was found.": "Une seconde intensité de netteté, de la partie avancée ; aucun lecteur n’a été trouvé.",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR insère une image générée (2×) sur tous les GPU.",
   "AMD Radeon (Experimental)": "AMD Radeon (expérimental)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "Pas de ray tracing DXR 1.1 : le monde peut s’afficher en noir ou être invisible.",
   "AMD support is experimental.": "La prise en charge d’AMD est expérimentale.",
   "Accent": "Accent",
   "Accent Text": "Texte d’accent",

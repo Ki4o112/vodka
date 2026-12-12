@@ -366,10 +366,32 @@ fn check_gpu(facts: &Facts) -> Check {
         return Check::new("gpu", title, Status::Info, "Could not be read.");
     }
     let vram = format!("{} · {:.0} GB VRAM", facts.gpu, facts.vram_gb);
+    if lacks_dxr11(facts.vendor, &facts.gpu) {
+        return Check::new("gpu", title, Status::Bad, format!("{vram} · No DXR 1.1 ray tracing: the world can render black or invisible."));
+    }
     match facts.vendor {
         0x10de => Check::new("gpu", title, Status::Ok, vram),
         0x1002 => Check::new("gpu", title, Status::Info, format!("{vram} · AMD Radeon (Experimental)")),
         _ => Check::new("gpu", title, Status::Warn, vram),
+    }
+}
+
+/// Cards known to have no DXR 1.1, which the layer's ray tracing needs: GeForce GTX and GT, and Radeon
+/// before the RX 6000 series (RX 400/500, RX 5000, Vega). Anything not recognised here is left alone.
+fn lacks_dxr11(vendor: u32, name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let mut words = name.split_ascii_whitespace();
+    match vendor {
+        0x10de => words.any(|word| word == "GTX" || word == "GT"),
+        0x1002 if words.clone().any(|word| word == "VEGA") => name.contains("RX VEGA"),
+        0x1002 => {
+            words.any(|word| word == "RX")
+                && words.next().is_some_and(|model| {
+                    let digits = model.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+                    digits.len() == 3 || (digits.len() == 4 && digits.starts_with('5'))
+                })
+        }
+        _ => false,
     }
 }
 
@@ -1151,6 +1173,22 @@ mod tests {
         let missing = check_game_files(temp.path());
         assert_eq!(missing.status, Status::Bad);
         assert!(missing.detail.contains(GAME_FILES[0].1));
+    }
+
+    #[test]
+    fn cards_without_dxr_1_1_are_recognised_by_name() {
+        for name in ["NVIDIA GeForce GTX 1660 SUPER", "NVIDIA GeForce GTX 1080 Ti", "NVIDIA GeForce GT 1030"] {
+            assert!(lacks_dxr11(0x10de, name), "{name}");
+        }
+        for name in ["AMD Radeon RX 5700 XT", "AMD Radeon RX 5500M", "Radeon RX 580 Series", "Radeon RX Vega 64"] {
+            assert!(lacks_dxr11(0x1002, name), "{name}");
+        }
+        for name in ["NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 5070 Ti Laptop GPU", "NVIDIA RTX A4000"] {
+            assert!(!lacks_dxr11(0x10de, name), "{name}");
+        }
+        for name in ["AMD Radeon RX 6600", "AMD Radeon RX 7900 XTX", "AMD Radeon RX 9070 XT", "AMD Radeon(TM) Graphics", "AMD Radeon(TM) Vega 8 Graphics"] {
+            assert!(!lacks_dxr11(0x1002, name), "{name}");
+        }
     }
 
     #[test]

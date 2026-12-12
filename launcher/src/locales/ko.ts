@@ -47,6 +47,7 @@ export default {
   "A second sharpening strength, of the advanced part; no reader of it was found.": "고급 그래픽 파트의 보조 선명도 값입니다 (현재 읽는 코드는 미확인).",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR은 모든 GPU에서 프레임 사이마다 새 프레임을 하나씩 생성합니다(2×).",
   "AMD Radeon (Experimental)": "AMD Radeon(실험적)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "DXR 1.1 레이 트레이싱 미지원: 월드가 검게 나오거나 보이지 않을 수 있습니다.",
   "AMD support is experimental.": "AMD 그래픽 카드 지원은 아직 실험 단계입니다.",
   "Accent": "강조색",
   "Accent Text": "강조 텍스트",

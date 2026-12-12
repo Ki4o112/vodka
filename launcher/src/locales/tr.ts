@@ -47,6 +47,7 @@ export default {
   "360° RS": "360° sağ çubuk",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR, tüm GPU'larda iki kare arasına 1 kare ekler (2×).",
   "AMD Radeon (Experimental)": "AMD Radeon (Deneysel)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "DXR 1.1 ışın izleme yok: dünya siyah veya görünmez olabilir.",
   "AMD support is experimental.": "AMD desteği deneysel aşamada.",
   "Accent": "Vurgu",
   "Accent Text": "Vurgu metni",

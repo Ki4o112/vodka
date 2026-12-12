@@ -45,6 +45,7 @@ export default {
   "A second sharpening strength, of the advanced part; no reader of it was found.": "Дополнительная интенсивность повышения резкости. Использование параметра не обнаружено.",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR добавляет один промежуточный кадр (2×) на любой видеокарте.",
   "AMD Radeon (Experimental)": "AMD Radeon (экспериментально)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "Нет трассировки лучей DXR 1.1: мир может быть чёрным или невидимым.",
   "AMD support is experimental.": "Поддержка видеокарт AMD пока экспериментальная.",
   "Accent": "Акцент",
   "Accent Text": "Акцентный текст",

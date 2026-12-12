@@ -47,6 +47,7 @@ export default {
   "360° RS": "العصا اليمنى 360°",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "تضيف AMD FSR إطارًا مولّدًا واحدًا (2×) على أي بطاقة رسومات.",
   "AMD Radeon (Experimental)": "AMD Radeon (تجريبي)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "لا يوجد تتبع أشعة DXR 1.1: قد يظهر العالم أسود أو غير مرئي.",
   "AMD support is experimental.": "دعم بطاقات AMD تجريبي.",
   "Accent": "لون التمييز",
   "Accent Text": "النص فوق لون التمييز",

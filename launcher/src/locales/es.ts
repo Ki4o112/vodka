@@ -47,6 +47,7 @@ export default {
   "360° RS": "Stick derecho 360°",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR intercala 1 fotograma generado (2×) en cualquier GPU.",
   "AMD Radeon (Experimental)": "AMD Radeon (experimental)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "Sin ray tracing DXR 1.1: el mundo puede verse negro o invisible.",
   "AMD support is experimental.": "La compatibilidad con AMD es experimental.",
   "Accent": "Color de acento",
   "Accent Text": "Texto resaltado",

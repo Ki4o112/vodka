@@ -47,6 +47,7 @@ export default {
   "360° RS": "Levetta destra 360°",
   "AMD FSR inserts 1 generated frame (2×) on any GPU.": "AMD FSR aggiunge 1 fotogramma generato (2×) su qualsiasi GPU.",
   "AMD Radeon (Experimental)": "AMD Radeon (sperimentale)",
+  "No DXR 1.1 ray tracing: the world can render black or invisible.": "Nessun ray tracing DXR 1.1: il mondo può apparire nero o invisibile.",
   "AMD support is experimental.": "Il supporto per AMD è sperimentale.",
   "Accent": "Colore principale",
   "Accent Text": "Testo sul colore principale",
