@@ -1494,17 +1494,10 @@ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
         )
     };
     let axis = |idx: usize| -> Vec<u8> { dedup(b.axes[idx].clone()) };
-    let a_keys = if !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA) {
-        let mut combined = b.sprint.clone();
-        combined.extend(btn(A));
-        dedup(combined)
-    } else {
-        btn(A)
-    };
     vec![
         (C::Menu, btn(MENU)),
         (C::View, btn(VIEW)),
-        (C::A, a_keys),
+        (C::A, btn(A)),
         (C::B, btn(B)),
         (C::X, btn(X)),
         (C::Y, btn(Y)),
@@ -4187,12 +4180,12 @@ mod tests {
         assert_eq!(keys_of(C::Right), vec![b'E', 39]);
         assert!(keys_of(C::RightStickUp).is_empty());
 
-        // Dedicated Sprint key in tap/holda mode also surfaces Shift on A prompts; click/hold (LS) does not.
+        // Menus share the A cap, so a dedicated Sprint key never takes it over.
         let tap_sprint = parse("Sprint = Shift\nSprintMode = tap\nA = Enter\n").expect("tap sprint parses");
         let tap_bound = bound_keys_of(&tap_sprint);
         assert_eq!(
             tap_bound.iter().find(|(k, _)| *k == C::A).map(|(_, v)| v.clone()).unwrap_or_default(),
-            vec![16, 13]
+            vec![13]
         );
         let click_sprint = parse("Sprint = Shift\nSprintMode = click\nA = Enter\n").expect("click sprint parses");
         assert_eq!(
