@@ -18,6 +18,7 @@
 - Keep hoisted heap slot reads inside their stride check (PR #1066). Thanks to dfendr and Bruno Magalhaes.
 - Fix dual-source blend state on single-target pipelines and keep the minimum LOD on cube maps (PR #1043). Thanks to TokyoMkt.
 - Skip the MFG Unlocker on RTX 50 cards, which have multi frame generation already (PR #986). Thanks to Yazan26.
+- Compact texture heaps before 8 GB cards reach their placement limit, leaving more video memory free while streaming (PR #1008). Thanks to Arkenoz.
 - Less repeated preparation: three placement and recording switches no longer discard the warm pipeline list (PR #1097), and streaming bursts merge asked page ranges once (PR #1019).
 - Keep the 40 FPS frame interval at boot and after display changes (PR #1073, #1023). Thanks to Anon0ne.
 - Radeon: in-place ray tracing structure updates keep the flags of the build they update (PR #1160). Thanks to VGLALALA.
