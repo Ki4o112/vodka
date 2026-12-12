@@ -3,13 +3,13 @@
 ## Unreleased
 
 ### Keyboard and mouse
-- Closing the F10 menu can no longer leave the game without input for good: it waits for a release for two seconds at most, then gives the input back and logs what still read as held (#1078). Not yet confirmed in game.
+- Closing the F10 menu can no longer leave the game without input for good: it waits for a release for two seconds at most, then gives the input back and logs what still read as held (#1078).
 
 ### Ultrawide
-- The scaled HUD gets its own display layer even when the game has 4K saved as its resolution, aimed at the pixelated HUD at 3440x1440 (#1046). Not yet confirmed in game.
+- The scaled HUD gets its own display layer even when the game has 4K saved as its resolution, aimed at the pixelated HUD at 3440x1440 (#1046).
 
 ### Graphics and stability
-- Series S below native resolution: Focus no longer draws coloured blocks over the picture. Render targets the game discards and only reads are cleared to zero, as on the console (#1076; ported from larpcity/larp#4307 and #6026). Not yet confirmed in game.
+- Series S below native resolution: Focus no longer draws coloured blocks over the picture. Render targets the game discards and only reads are cleared to zero, as on the console (#1076; ported from larpcity/larp#4307 and #6026).
 - Launcher: a configured shader-replace folder that holds no shaders no longer drops the replacement shaders without a word; the folder next to vodka.exe is used and the console says so (#1077).
 - The log names the shaders being compiled when memory runs low while preparing shaders (#1079).
 - The replacement shaders read the ninth lighting tile column bit, matching the ultrawide rewrite for renders over 4096 pixels wide (shader part of PR #303).
