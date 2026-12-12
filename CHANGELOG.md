@@ -3,12 +3,22 @@
 ## Unreleased
 
 ### Keyboard and mouse
+- With a Sprint key in tap or hold-A mode, menu prompts such as Select show the A key again instead of the Sprint key, which does nothing there (#1137).
+- A mouse button whose release the window missed no longer stays held, such as a trigger stuck fully down (PR #1125, #1104, #1113). Thanks to Kal0s-design.
+- Map clicks that land between two polls are no longer lost; `LARP_MAP_CLICK=double` asks for a double click instead (PR #1031). Thanks to sulista88.
+- The map shows only its own cursor ring, without the Windows arrow on top of it (PR #1093). Thanks to jfmmm.
 - Closing the F10 menu can no longer leave the game without input for good: it waits for a release for two seconds at most, then gives the input back and logs what still read as held (#1078).
 
 ### Ultrawide
 - The scaled HUD gets its own display layer even when the game has 4K saved as its resolution, aimed at the pixelated HUD at 3440x1440 (#1046).
 
 ### Graphics and stability
+- Keep the 40 FPS frame interval at boot and after display changes (PR #1073, #1023). Thanks to Anon0ne.
+- Radeon: in-place ray tracing structure updates keep the flags of the build they update (PR #1160). Thanks to VGLALALA.
+- FSR drops its history after a skipped or failed upscale instead of blending with stale frames (PR #1143). Thanks to ilovetoscam.
+- Changing only the data, cache or library folders no longer throws away the warm pipeline list (PR #304). Thanks to Kal0s-design.
+- A run killed while saving pipeline keys no longer corrupts the next key written (PR #1188). Thanks to Shweepsi.
+- `nvprofile` treats the driver's shader heap setting as a size and keeps a larger one; `nvprofile --mb` sets it (PR #1124). Thanks to SleekGeek-254.
 - Series S below native resolution: Focus no longer draws coloured blocks over the picture. Render targets the game discards and only reads are cleared to zero, as on the console (#1076; ported from larpcity/larp#4307 and #6026).
 - Launcher: a configured shader-replace folder that holds no shaders no longer drops the replacement shaders without a word; the folder next to vodka.exe is used and the console says so (#1077).
 - The log names the shaders being compiled when memory runs low while preparing shaders (#1079).
@@ -25,6 +35,14 @@
 
 ### Latency
 - Reflex 2 Frame Warp (experimental, off by default) is now listed in the launcher and the F10 menu. It needs NVIDIA's nvngx_latewarp.dll, which VODKA does not ship, and does nothing while frame generation is on.
+
+### Launcher
+- PC Setup flags graphics cards without DXR 1.1 ray tracing (GeForce GTX and GT, Radeon before RX 6000), which render the world black or invisible (#1190, #1094).
+- The launcher opens maximized again if it was closed maximized (#1150).
+- Edit the bindings file that Play really uses when the game folder is read-only (PR #1110).
+- Keep Mouse4 off Focus when an older `bindings.ini` already uses it (PR #1180).
+- Clamp frame generation to 2x when Auto means FSR, and name saved options as their controls do (PR #1187).
+- Translate backend and updater messages that showed in English (PRs #1181, #1131). Launcher fixes by Shweepsi.
 
 ## 0.7.0 - Camera controls, background saves and experimental Radeon support
 
