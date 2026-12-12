@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Keyboard and mouse
+- `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
 - With a Sprint key in tap or hold-A mode, menu prompts such as Select show the A key again instead of the Sprint key, which does nothing there (#1137).
 - A mouse button whose release the window missed no longer stays held, such as a trigger stuck fully down (PR #1125, #1104, #1113). Thanks to Kal0s-design.
 - Map clicks that land between two polls are no longer lost; `LARP_MAP_CLICK=double` asks for a double click instead (PR #1031). Thanks to sulista88.

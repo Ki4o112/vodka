@@ -452,6 +452,8 @@ KeyboardDriving = 1
 VehicleAutoCenter = auto
 NativeActions = 1
 WheelWeaponSwitch = 1
+# 0 sends the keys as bound instead of following the title's controller layout.
+AutoPadLayout = 1
 Headlights = H
 QuickThrow = G
 SwitchShoulder = X
@@ -544,6 +546,8 @@ struct Bindings {
     aim: AimSettings,
     vehicle: VehicleSettings,
     native_actions: NativeActionSettings,
+    /// Follow the title's controller layout on foot and in vehicles (#1202).
+    auto_pad_layout: bool,
     prompts: PromptMode,
     /// 1-button Focus / Special (`LS + RS` simultaneously; default CapsLock).
     focus: Vec<u8>,
@@ -877,6 +881,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         aim: AimSettings::default(),
         vehicle: VehicleSettings::default(),
         native_actions: NativeActionSettings::default(),
+        auto_pad_layout: true,
         prompts: PromptMode::default(),
         focus: vec![0x14],
         handbrake: 0x20,
@@ -946,6 +951,10 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         }
         if out.eq_ignore_ascii_case("NativeActions") || out.eq_ignore_ascii_case("native_actions") {
             b.native_actions.enabled = flag(input).ok_or_else(err)?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("AutoPadLayout") {
+            b.auto_pad_layout = flag(input).ok_or_else(err)?;
             continue;
         }
         if out.eq_ignore_ascii_case("WheelWeaponSwitch") || out.eq_ignore_ascii_case("wheel_weapon_switch") {
@@ -2382,6 +2391,9 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
         gameplay_controls.sprint_tap_release = sprint_tap_release && !unlocked && !positional_stick;
     } else if in_world && driving && !radial_wheel && !quick_nav && !any_cinematic {
         gameplay_controls.layout = crate::native_actions::pad_layout(seat);
+    }
+    if !b.auto_pad_layout {
+        gameplay_controls.layout = PadLayout::default();
     }
     // Select pre-rendered keyboard labels for these routes. Menus, the
     // quick-nav overlay, aircraft, F5 and physical pads retain their own icons.
@@ -4385,6 +4397,9 @@ mod tests {
         assert_eq!(walk_x.buttons & X, X);
 
         // When NativeActions = 0, aiming + X keeps Xbox X untouched.
+        assert!(parse("").unwrap().auto_pad_layout);
+        assert!(!parse("AutoPadLayout = 0").unwrap().auto_pad_layout);
+        assert!(parse("AutoPadLayout = maybe").is_err());
         let off = parse("NativeActions = 0\nWheelWeaponSwitch = 0\nLT = Mouse2\nX = Space, X\n")
             .expect("native actions off parses");
         assert!(!off.native_actions.enabled);
