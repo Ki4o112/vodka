@@ -17,7 +17,7 @@
 
 ### Local shadows, stability and speed (not confirmed in game)
 - Black rectangles at night with ray-traced local shadows above Low: 64 shadowed lights a tile and a plain visibility atlas (PR #533, on top of #1241; #1269, #1431, #1487).
-- Three use-after-free races on cancelled async calls, faults inside the crash handler and a reference count race (PR #1391, #1392, #1423).
+- Three use-after-free races on cancelled async calls, faults inside the crash handler and a reference count race (PR #1392, #1423). PR #1391 was taken out again: it made `XAsyncCancel` wait forever for work that polls its own status.
 - NVIDIA profiles made by hand are found by the program's name (PR #1389); the menu slider is hit-tested against the drawn picture (PR #1396).
 - Less CPU time for acceleration structure batches, texture copies and mip readback (PR #1464, #1465, #1474, #1475, #1426).
 
