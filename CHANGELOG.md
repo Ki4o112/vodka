@@ -28,6 +28,12 @@
 - The remaining tiled sun shadow programs run on paired lanes, a little less GPU time in sunlit scenes (PR #1208).
 - A damaged pipeline hint file keeps its valid lines (PR #1521); submission buffers are reused, less CPU time on smaller processors (PR #678).
 
+### T-pose flicker, startup messages (not confirmed in game)
+- Characters no longer flicker into a T-pose when an outfit changes (PR #453).
+- Radeon RX 6000: a startup precompile hang is avoided (PR #1161).
+- When the game folder lacks a file the game needs, the launcher names the missing function instead of a bare 0xC0000409 (PR #1327; #1325, #1442).
+- PC Setup warns when the drive holding the graphics driver's shader cache is low on space (PR #1408).
+
 ### Keyboard and mouse
 - In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
