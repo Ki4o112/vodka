@@ -39,6 +39,9 @@
 - Blend descriptions are reused between pipeline keys, a little less CPU time (PR #725).
 - Programs that only test for infinity keep the fast multiply; tester saw four shaders 10-25% cheaper (PR #1065).
 
+### Empty typed views in the shadow classification (not confirmed to remove artifacts)
+- Views of 12-byte elements near the start of a mapped window are no longer left empty (PR #1615; related to the black rectangles of #1487 and #1599).
+
 ### Keyboard and mouse
 - In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
