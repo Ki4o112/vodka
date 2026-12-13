@@ -1731,17 +1731,20 @@ fn detile(
 /// slices was detiled.
 fn cpu_image_of(r: &mut Record, shape: &Shape) -> Option<CpuImage> {
     let layout = shape.layout();
-    if (r.cpu_slices.len() as u32) < layout.slices {
+    let m = layout.mips.first()?;
+    // A volume is detiled whole, as one piece, however many slabs its layout has.
+    let three_d = layout.desc.dimension == larp_formats::texture::Dimension::Tex3d;
+    let (pieces, depth) = if three_d { (1, m.depth) } else { (layout.slices, layout.slices) };
+    if (r.cpu_slices.len() as u32) < pieces {
         return None;
     }
-    let m = layout.mips.first()?;
     let slices = std::mem::take(&mut r.cpu_slices);
     let bytes: Vec<u8> = slices.into_values().flatten().collect();
     Some(CpuImage {
         bytes: bytes.into(),
         width: layout.desc.width,
         height: layout.desc.height,
-        depth: layout.slices,
+        depth,
         row_bytes: m.width * layout.desc.element_bytes,
         rows: m.height,
     })

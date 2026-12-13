@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+### Clouds
+- Staircase-shaped cloud banks: each depth slab of a thick volume texture keeps its whole mip chain again (PR #1628).
+
 ### Shadows, water and speed (not confirmed in game)
 - Square and grainy blocks in ray-traced and sun shadows on NVIDIA (PR #1241, #1246, #1225; `LARP_FMA_SPLIT=0` restores the old multiply-adds).
 - Water reflections with global illumination at Ultra (PR #1285, #1224).
 - Less CPU work per frame and per cached pipeline (PR #1249, #1321, #1329, #1330, #1248); pipeline manifests kept per launch context (PR #1314).
-- 12 GB cards: smaller alias pool copies and one more step of streaming pressure past the budget (PR #1265, #1377, #1398).
+- 12 GB cards: one more step of streaming pressure past the budget (PR #1377, #1398).
 
 ### Crashes and input (not confirmed in game)
 - A frame batch take with an empty context pool (PR #1428, #1237), Radeon low-memory startup assertion (PR #1376, #1198), save blob sizes (PR #1324), xmem and gfx error paths (PR #1393, #1397), sampler fallbacks (PR #1272).
