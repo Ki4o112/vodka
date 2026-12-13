@@ -214,6 +214,8 @@ Optional environment variables for troubleshooting are listed below. Restart the
 
 | Variable | Effect |
 | --- | --- |
+| `LARP_TEX_JOB_LIMITS=off` | Keep the game's own per-frame texture request limits. By default they are raised by the frames the game misses below its frame rate, up to 4x; a number such as `200` fixes the percentage. |
+| `LARP_TEX_SPEED_DEMOTE=off` | Keep full texture detail coming in while driving fast, instead of the game lowering it above its own speed. Costs more texture loading. |
 | `LARP_HITCH_MS=100` | Log frames of 100 ms or longer. Set to `0` to disable these reports. |
 | `LARP_HOST_RAM_FLOOR_MB=768` | Skip new optional GPU copies when free system memory drops below 768 MiB. Off by default. Host copies may take more memory and run slower. |
 | `LARP_THIN_PRIORITY=normal` | Set translator thread priority (`normal` is the default on ≤ 8 logical CPUs; `above_normal` or `1` enables boosted priority and disables thread power throttling). |
