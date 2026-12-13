@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Shadows, water and speed (not confirmed in game)
+- Square and grainy blocks in ray-traced and sun shadows on NVIDIA (PR #1241, #1246, #1225; `LARP_FMA_SPLIT=0` restores the old multiply-adds).
+- Water reflections with global illumination at Ultra (PR #1285, #1224).
+- Less CPU work per frame and per cached pipeline (PR #1249, #1321, #1329, #1330, #1248); pipeline manifests kept per launch context (PR #1314).
+- 12 GB cards: smaller alias pool copies and one more step of streaming pressure past the budget (PR #1265, #1377, #1398).
+
+### Crashes and input (not confirmed in game)
+- A frame batch take with an empty context pool (PR #1428, #1237), Radeon low-memory startup assertion (PR #1376, #1198), save blob sizes (PR #1324), xmem and gfx error paths (PR #1393, #1397), sampler fallbacks (PR #1272).
+- Shift and Ctrl in the radio wheel while driving (PR #1435), input method off for the game window (PR #1440), `get-runtimes.ps1` on Windows PowerShell 5.1 (PR #1439).
+
 ### Keyboard and mouse
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
 - With a Sprint key in tap or hold-A mode, menu prompts such as Select show the A key again instead of the Sprint key, which does nothing there (#1137).
