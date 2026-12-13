@@ -454,6 +454,9 @@ NativeActions = 1
 WheelWeaponSwitch = 1
 # 0 sends the keys as bound instead of following the title's controller layout.
 AutoPadLayout = 1
+# Milliseconds a held mouse button takes to pull a trigger fully where both are asked for
+# (workouts, meditation). 1250 squeezes slowly.
+TriggerRampMs = 250
 Headlights = H
 QuickThrow = G
 SwitchShoulder = X
@@ -548,6 +551,8 @@ struct Bindings {
     native_actions: NativeActionSettings,
     /// Follow the title's controller layout on foot and in vehicles (#1202).
     auto_pad_layout: bool,
+    /// Seconds a mouse button takes to pull a paired trigger fully (#891, #1356).
+    trigger_ramp: f32,
     prompts: PromptMode,
     /// 1-button Focus / Special (`LS + RS` simultaneously; default CapsLock).
     focus: Vec<u8>,
@@ -882,6 +887,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         vehicle: VehicleSettings::default(),
         native_actions: NativeActionSettings::default(),
         auto_pad_layout: true,
+        trigger_ramp: 0.25,
         prompts: PromptMode::default(),
         focus: vec![0x14],
         handbrake: 0x20,
@@ -955,6 +961,11 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         }
         if out.eq_ignore_ascii_case("AutoPadLayout") {
             b.auto_pad_layout = flag(input).ok_or_else(err)?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("TriggerRampMs") {
+            let ms: u16 = input.trim().parse().ok().filter(|ms| *ms <= 5000).ok_or_else(err)?;
+            b.trigger_ramp = f32::from(ms) / 1000.0;
             continue;
         }
         if out.eq_ignore_ascii_case("WheelWeaponSwitch") || out.eq_ignore_ascii_case("wheel_weapon_switch") {
@@ -1751,6 +1762,8 @@ struct AnalogTriggers {
     pressure: [Option<f32>; 2],
     last: Option<Instant>,
     held_over: [bool; 2],
+    /// [`Bindings::trigger_ramp`].
+    ramp: f32,
 }
 
 impl AnalogTriggers {
@@ -1785,7 +1798,8 @@ impl AnalogTriggers {
                 // Never build up a hidden mouse squeeze behind a hold.
                 self.level[i] = 0.0;
             } else if mode == TriggerMode::Scripted {
-                let rate = if held[i] { 0.8 } else { -0.6 };
+                // The release takes a third longer than the pull.
+                let rate = if held[i] { 1.0 } else { -0.75 } / self.ramp.max(0.001);
                 self.level[i] = (self.level[i] + rate * dt).clamp(0.0, 1.0);
             }
         }
@@ -2382,6 +2396,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
         rs_mouse_held,
     );
     let analog = mode == TriggerMode::Scripted;
+    m.triggers.ramp = b.trigger_ramp;
     m.triggers.step(now, mode, [aiming, b.axes[1].iter().copied().any(&held)], mode.trim(b, held));
     let on_foot = foot_gameplay && !any_cinematic && !minigame_override && !analog;
     let mut gameplay_controls = GameplayControls::default();
@@ -2987,7 +3002,7 @@ mod tests {
 
     #[test]
     fn scripted_triggers_ramp_independently_and_limit_hitches() {
-        let mut analog = AnalogTriggers::default();
+        let mut analog = AnalogTriggers { ramp: 1.25, ..Default::default() };
         let at = Instant::now();
         let mut step = |ms, held| {
             analog.step(at + Duration::from_millis(ms), TriggerMode::Scripted, held, [None; 2]);
@@ -3030,6 +3045,7 @@ mod tests {
         let seat = control_seat(actual_seat, true, manual, StickContext::Idle);
         let mode = TriggerMode::select(available, actual_seat, paired, manual);
         let down = [0, 1].map(|i| b.axes[i].iter().copied().any(&held));
+        mouse.triggers.ramp = b.trigger_ramp;
         mouse.triggers.step(now, mode, down, mode.trim(b, held));
         let mut controls = GameplayControls::default();
         if mode != TriggerMode::Scripted {
@@ -3058,7 +3074,7 @@ mod tests {
         for n in 1..=20 {
             let [lt, rt] = press(60016 + n * 100, &[b'U', 2, 1]);
             assert_eq!(lt, 0.5);
-            assert!((rt - (n as f32 * 0.08).min(1.0)).abs() < 1e-6);
+            assert!((rt - (n as f32 * 0.4).min(1.0)).abs() < 1e-6);
         }
         assert_eq!(press(62116, &[1]), [0.0, 1.0]);
         assert_eq!(press(62216, b"O"), [0.0, 0.5]);
@@ -3271,6 +3287,24 @@ mod tests {
         assert_eq!(b.light_triggers, [b'U', 0]);
         assert_eq!(parse("LT = none\nRT = Mouse1").unwrap().light_triggers, [0, b'O']);
         assert_eq!(parse("LT = Mouse2\nRT = none").unwrap().light_triggers, [b'U', 0]);
+    }
+
+    #[test]
+    fn a_workout_rep_follows_the_mouse_within_a_quarter_second() {
+        let mut analog = AnalogTriggers { ramp: parse("").unwrap().trigger_ramp, ..Default::default() };
+        let at = Instant::now();
+        let mut step = |ms, held| {
+            analog.step(at + Duration::from_millis(ms), TriggerMode::Scripted, held, [None; 2]);
+            analog.level
+        };
+        step(0, [true, false]);
+        for ms in [50, 100, 150, 200] {
+            step(ms, [true, false]);
+        }
+        assert_eq!(step(250, [true, false]), [1.0, 0.0]);
+        step(350, [false, true]);
+        let [lt, rt] = step(450, [false, true]);
+        assert!((lt - 0.4).abs() < 1e-5 && (rt - 0.8).abs() < 1e-5, "{lt} {rt}");
     }
 
     #[test]
@@ -4409,6 +4443,9 @@ mod tests {
         // When NativeActions = 0, aiming + X keeps Xbox X untouched.
         assert!(parse("").unwrap().auto_pad_layout);
         assert!(!parse("AutoPadLayout = 0").unwrap().auto_pad_layout);
+        assert_eq!(parse("").unwrap().trigger_ramp, 0.25);
+        assert_eq!(parse("TriggerRampMs = 1250").unwrap().trigger_ramp, 1.25);
+        assert!(parse("TriggerRampMs = slow").is_err());
         assert!(parse("AutoPadLayout = maybe").is_err());
         let off = parse("NativeActions = 0\nWheelWeaponSwitch = 0\nLT = Mouse2\nX = Space, X\n")
             .expect("native actions off parses");

@@ -13,6 +13,7 @@
 - Shift and Ctrl in the radio wheel while driving (PR #1435), input method off for the game window (PR #1440), `get-runtimes.ps1` on Windows PowerShell 5.1 (PR #1439).
 
 ### Keyboard and mouse
+- In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
 - With a Sprint key in tap or hold-A mode, menu prompts such as Select show the A key again instead of the Sprint key, which does nothing there (#1137).
 - A mouse button whose release the window missed no longer stays held, such as a trigger stuck fully down (PR #1125, #1104, #1113). Thanks to Kal0s-design.
