@@ -21,6 +21,7 @@ registerHooks({
 const { backendText } = await import('../src/backend-text.ts')
 const { esc, renderChoices, renderSwitch } = await import('../src/ui.ts')
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
+const gpuDetailsOff = 'GPU failure (0x887A0005). GPU crash details were off. Enable them to collect more information in launcher.log if the crash repeats. This may reduce performance.'
 const languages = LAUNCHER_LANGUAGES.map(([code]) => code).filter(code => !['en', 'auto'].includes(code))
 globalThis.document = { documentElement: {} }
 
@@ -40,6 +41,14 @@ test('Windows display language, regional aliases and manual overrides', async ()
   await Promise.all([setLanguage('fr', null), setLanguage('de', null)])
   assert.equal(getLanguage(), 'de')
   assert.equal(t('toString'), 'toString')
+})
+
+test('choosing the game executable as the runner points to the localized VODKA core', async () => {
+  for (const code of languages) {
+    await setLanguage(code, null)
+    assert.equal(backendText('Select the VODKA executable (vodka.exe)'), t('Select {0}', t('VODKA Core (vodka.exe)')))
+  }
+  await setLanguage('en', null)
 })
 
 test('Game Default labels only the upscaler and preserves the saved off value', () => {
@@ -270,6 +279,10 @@ function requiredMessages() {
     "Stop the current operation before importing saves.",
     "Choose a save folder separate from the current VODKA saves.",
     "Backup already exists. Please retry the import.",
+    "LLVM aborted after an invalid cast (0xC0000409). Include launcher.log in your report.",
+    "Game breakpoint at +0x19f4f58 (0x80000003). The 3840×2160 mode in the log is fixed and can differ from your output resolution. Include launcher.log and crashes.log in your report.",
+    "Game breakpoint at +0x56a2afd (0x80000003). Try turning off Ultrawide in Graphics and restarting the game.",
+    gpuDetailsOff,
     "AMD shader compiler crashed (0xC0000005). Update your Radeon driver. If it happens again, share launcher.log.",
     "Crash (0xC0000005 in AMD shader compiler): Update your AMD Radeon driver, try Series S, and share launcher.log if the crash repeats.",
   ]) {
@@ -289,6 +302,8 @@ function requiredMessages() {
 }
 
 test('startup recovery renders localized notices and opens only the relevant destination', async () => {
+  const breakpoints = [...read('../src-tauri/src/process.rs').matchAll(/"(Game breakpoint at [^"]+)"/g)]
+    .map(match => match[1])
   const main = ts.createSourceFile('main.ts', read('../src/main.ts'), ts.ScriptTarget.Latest, true)
   const names = ['refineFailureNotice', 'setNotice', 'renderNotice', 'runAction', 'selectTab', 'refreshRuntimes', 'pickPath', 'wireEvents']
   const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
@@ -354,11 +369,26 @@ test('startup recovery renders localized notices and opens only the relevant des
     assert.notEqual(t('Open Runtimes'), 'Open Runtimes')
     assert.equal(show('gameBuild'), 'notice-pick-game')
     assert.match(host.innerHTML, /game_scarlett_master\.exe/)
+    assert.equal(show('gameImage'), 'notice-pick-game')
+    assert.match(host.innerHTML, /998/)
+    assert.match(host.innerHTML, /game_scarlett_master\.exe/)
+    for (const [site, expected] of [
+      ['+0x19f4f58', ['open-logs']],
+      ['+0x56a2afd', ['notice-open-graphics', 'open-logs']],
+    ]) {
+      const message = breakpoints.find(text => text.includes(site))
+      assert.ok(message, site)
+      const { text, actions } = state.refineFailureNotice({ message })
+      assert.deepEqual(Array.from(actions, item => item.action), expected)
+      assert.notEqual(backendText(text), message)
+      assert.ok(backendText(text).includes(site))
+      assert.ok(backendText(text).includes('0x80000003'))
+    }
   }
   assert.deepEqual(calls, [])
   state.wireEvents()
   for (const key of [null, 'Enter', ' ']) {
-    for (const failure of ['agility', 'gameBuild']) {
+    for (const failure of ['agility', 'gameBuild', 'gameImage']) {
       state.tab = 'Settings'
       state.capturingBind = { action: 'jump', index: 0 }
       canvas.scrollTop = 800
@@ -416,6 +446,65 @@ test('startup recovery renders localized notices and opens only the relevant des
     assert.equal(result.text, message)
     assert.ok(result.actions.every(a => !['notice-open-runtimes', 'notice-pick-game'].includes(a.action)))
   }
+})
+
+test('a GPU removal without diagnostics links to the existing switch without enabling it', async () => {
+  const main = ts.createSourceFile('main.ts', read('../src/main.ts'), ts.ScriptTarget.Latest, true)
+  const functions = main.statements.filter(node => ts.isFunctionDeclaration(node) &&
+    ['refineFailureNotice', 'runAction', 'selectTab'].includes(node.name?.text))
+  const filter = { value: 'unrelated' }
+  const switchId = 'option-gpuCrashDiagnostics'
+  assert.ok(advancedEngineFields.includes('gpuCrashDiagnostics'))
+  assert.ok(renderSwitch('option', 'gpuCrashDiagnostics', 'GPU crash details', false).includes('id="' + switchId + '"'))
+  let focused = 0
+  const option = { checked: false, focus() { focused++ }, closest() {} }
+  const state = {
+    t, backendText, tab: 'Play', settingsTab: 'game', search: filter.value, capturingBind: null, notice: undefined,
+    setupChecks: [{ title: 'GPU', fix: true }], isBulkSetupFix: () => true,
+    drawSettingsTabContent() {}, renderPane() {}, refreshSettings() {},
+    el(id) {
+      if (state.tab !== 'Settings' || state.settingsTab !== 'advanced') return
+      if (id === 'setting-search') return filter
+      if (id === switchId && !state.search) return option
+    },
+  }
+  runInNewContext(ts.transpileModule(functions.map(node => node.getText()).join('\n'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+  }).outputText, state)
+  const notice = (message, gpuDeviceReason = null) => state.refineFailureNotice({ message, gpuDeviceReason, startupError: null })
+  for (const code of languages) {
+    await setLanguage(code, null)
+    const { text, actions } = notice(gpuDetailsOff)
+    assert.deepEqual(Array.from(actions, a => a.action), ['notice-open-gpu-diagnostics', 'notice-open-setup', 'open-logs'])
+    assert.notEqual(backendText(text), gpuDetailsOff)
+    assert.match(backendText(text), /0x887A0005/)
+    assert.match(backendText(text), /launcher\.log/)
+    for (const reason of ['DXGI_ERROR_DEVICE_HUNG (0x887A0006)', 'DXGI_ERROR_DEVICE_RESET (0x887A0007)']) {
+      const specific = notice('GPU failure (0x887A0005). Check the driver.', reason)
+      assert.ok(specific.text.includes(t('GPU failure (0x{0})', '887A0005')))
+      assert.ok(specific.text.includes(reason))
+      assert.ok(specific.text.includes(t('Direct3D reported {0}.', reason)))
+      assert.deepEqual(Array.from(specific.actions, a => a.action), ['setup-apply-all', 'notice-open-setup', 'open-logs'])
+      const off = notice(gpuDetailsOff, reason)
+      assert.ok(off.text.includes(reason) && off.text.includes(backendText(gpuDetailsOff)))
+      assert.equal(off.actions[0].action, 'notice-open-gpu-diagnostics')
+    }
+  }
+  for (const raw of ['GPU failure (0x887A0005). Check the driver.', 'internal VODKA error: ' + gpuDetailsOff]) {
+    assert.ok(notice(raw).actions.every(a => a.action !== 'notice-open-gpu-diagnostics'))
+  }
+  state.setupChecks = []
+  const { actions } = notice(gpuDetailsOff)
+  assert.deepEqual(Array.from(actions, a => a.action), ['notice-open-gpu-diagnostics', 'open-logs'])
+  await state.runAction(actions[0].action)
+  assert.equal(focused, 1)
+  state.capturingBind = { action: 'jump' }
+  state.search = 'unrelated'
+  await state.runAction(actions[0].action)
+  assert.equal(focused, 2)
+  assert.equal(filter.value, '')
+  assert.equal(state.capturingBind, null)
+  assert.equal(option.checked, false)
 })
 
 test('save import results and option changes render localized, escaped labels', async () => {

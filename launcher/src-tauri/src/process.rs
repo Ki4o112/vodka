@@ -46,6 +46,7 @@ struct Status {
     failed: bool,
     cancelled: bool,
     startup_error: Option<StartupError>,
+    gpu_device_reason: Option<&'static str>,
 }
 
 #[derive(Serialize, Clone)]
@@ -698,6 +699,7 @@ fn read_lines(stream: impl Read, source: &'static str, output: mpsc::Sender<Line
 enum StartupError {
     Agility,
     GameBuild,
+    GameImage,
 }
 
 /// Evidence for #908 must arrive in order from the same child's stderr.
@@ -708,11 +710,70 @@ enum SdkFailure {
     Xdxr,
 }
 
+#[derive(PartialEq)]
+enum LlvmAbort {
+    Header,
+    InvalidCast,
+}
+
+// Emitted by memory_patcher only after the writes finish. A started
+// patcher can still time out, reject the game image, or lose the gate.
+fn ultrawide_patch_applied(line: &str) -> bool {
+    let Some((base, count)) = line
+        .strip_prefix("uw: patched the game in memory at 0x")
+        .and_then(|text| text.strip_suffix(" patches)"))
+        .and_then(|text| text.split_once(" ("))
+    else {
+        return false;
+    };
+    u64::from_str_radix(base, 16).is_ok_and(|address| address != 0)
+        && count.parse::<usize>().is_ok_and(|n| n > 0)
+}
+
 fn packs_breakpoint(header: &str) -> bool {
     header
         .strip_prefix("larp: unhandled exception 0x80000003 at larp-image-")
         .and_then(|site| site.strip_suffix(".dll+0x4da6315"))
         .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+// #1173: the Windows message is localized. Match the loader's generated
+// image name and OS error together, never a failure loading some other DLL.
+fn game_image_load_failed(line: &str) -> bool {
+    let Some((path, reason)) = line
+        .strip_prefix("error: loadlibraryexw(")
+        .and_then(|rest| rest.rsplit_once(") failed: "))
+    else {
+        return false;
+    };
+    let reason = reason
+        .strip_suffix(" (image has no relocations; its preferred base may be taken)")
+        .unwrap_or(reason);
+    reason.ends_with("(os error 998)")
+        && path
+            .rsplit(['\\', '/'])
+            .next()
+            .and_then(|name| name.strip_prefix("larp-image-"))
+            .and_then(|name| name.strip_suffix(".dll"))
+            .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+// host::fail appends GetDeviceRemovedReason before any debug-layer text.
+// The error text itself is localized by Windows. Only trust its final HRESULT.
+fn before_debug_layer(text: &str) -> &str {
+    text.split_once("; debug layer: ")
+        .or_else(|| text.split_once("; no debug layer messages ("))
+        .map_or(text, |(message, _)| message)
+}
+
+fn device_reason(message: &str) -> Option<&'static str> {
+    if message.ends_with("(0x887a0006)") {
+        Some("DXGI_ERROR_DEVICE_HUNG (0x887A0006)")
+    } else if message.ends_with("(0x887a0007)") {
+        Some("DXGI_ERROR_DEVICE_RESET (0x887A0007)")
+    } else {
+        None
+    }
 }
 
 #[derive(Default)]
@@ -723,6 +784,12 @@ struct Diagnostics {
     fault: Vec<String>,
     terminal: Option<StartupError>,
     sdk: Option<SdkFailure>,
+    llvm_abort: Option<LlvmAbort>,
+    ultrawide_requested: bool,
+    ultrawide_patched: bool,
+    gpu_diagnostics_off: bool,
+    gpu_reason: Option<&'static str>,
+    pending_gpu_reset: bool,
     /// #927: receipt time, stderr line number and archive offset of the last two failures.
     packs: [Option<(Instant, u64, u64)>; 2],
     stderr_lines: u64,
@@ -735,6 +802,12 @@ impl Diagnostics {
             self.panic = Some(line.text[at..].trim().to_owned());
         }
         let trimmed = lower.trim();
+        // #1457: Windows splits the reset message across two stderr lines.
+        if line.source == "stderr" && std::mem::take(&mut self.pending_gpu_reset)
+            && before_debug_layer(trimmed) == "the calling application should re-create the device and continue. (0x887a0007)"
+        {
+            self.gpu_reason = device_reason(before_debug_layer(trimmed));
+        }
         if trimmed.starts_with("larp: unhandled exception ")
             || trimmed.starts_with("larp: host gpu failure:")
             || trimmed.starts_with("larp: windows commit limit reached")
@@ -755,6 +828,22 @@ impl Diagnostics {
                 })
                 && packs_breakpoint(trimmed))
             .then(Instant::now);
+            // #1206: host_gpu_failed uses 0x887A0005 for every GPU failure.
+            // Only a removal report explicitly saying DRED was off warrants
+            // that suggestion. A later fault supersedes this one.
+            self.gpu_diagnostics_off = line.source == "stderr"
+                && trimmed.starts_with("larp: host gpu failure: host gpu device removed after ")
+                && trimmed.contains("; no gpu diagnostics requested.");
+            // #1437: keep the removal reason distinct from the fixed process
+            // exit code. Ignore copies in tracing, title output or stdout.
+            let removal = trimmed.strip_prefix("larp: host gpu failure: ")
+                .filter(|_| line.source == "stderr")
+                .and_then(|report| before_debug_layer(report).rsplit_once("; device removed: "))
+                .map(|(_, reason)| reason);
+            self.gpu_reason = removal.and_then(device_reason);
+            self.pending_gpu_reset = removal == Some(
+                "the gpu will not respond to more commands, most likely because some other application submitted invalid commands.",
+            );
             self.fault.clear();
             self.fault
                 .push(line.text.trim().trim_start_matches("larp: ").to_owned());
@@ -774,6 +863,16 @@ impl Diagnostics {
         if line.source != "stderr" || trimmed.is_empty() {
             return;
         }
+        // #1156: both lines must end this child's stderr. The same fast-fail
+        // code without the compiler's own diagnostic is ambiguous (#1176).
+        self.llvm_abort = match (&self.llvm_abort, trimmed) {
+            (_, "program aborted due to an unhandled error:") => Some(LlvmAbort::Header),
+            (
+                Some(LlvmAbort::Header),
+                "invalid cast (producer: 'llvm7.0.1' reader: 'llvm 7.0.1')",
+            ) => Some(LlvmAbort::InvalidCast),
+            _ => None,
+        };
         // A plain exit 1 must end with the diagnostic, not an earlier warning
         // or text quoted by the title. Tracing may prepend a UTC timestamp.
         let trace = trimmed
@@ -784,6 +883,12 @@ impl Diagnostics {
             .map_or(trimmed, |(_, rest)| rest.trim_start());
         if self.fault.is_empty() {
             self.observe_storage(trace);
+            // The patcher and the main thread may report in either order.
+            // Limit the suggestion to the explicit, non-hosted case (#428).
+            if trace.starts_with("info vodka::mods: ultrawide on res=") {
+                self.ultrawide_requested = trace.ends_with(" patching=true toggled=true hosted=false");
+            }
+            self.ultrawide_patched |= ultrawide_patch_applied(trimmed);
         }
         self.terminal = if trace.starts_with(
             "error larp_gpu::host: host device: no d3d12 device; command lists will not run error=",
@@ -805,6 +910,7 @@ impl Diagnostics {
                 "error: no table of the pieces' functions for this build (pieces): streamed buffers cannot be bound" => {
                     Some(StartupError::GameBuild)
                 }
+                _ if game_image_load_failed(trimmed) => Some(StartupError::GameImage),
                 _ => None,
             }
         };
@@ -857,6 +963,26 @@ impl Diagnostics {
         let lower = self.fault.join("\n").to_ascii_lowercase();
         (!commit_failure(&lower) && !lower.contains("llvm error: out of memory"))
             .then_some("The game could not read packs.rpf. Verify your game files and try again.")
+    }
+
+    fn gpu_device_reason(&self, kind: Kind, code: Option<i32>) -> Option<&'static str> {
+        if kind == Kind::Play && code == Some(0x887A_0005_u32 as i32) {
+            self.gpu_reason
+        } else {
+            None
+        }
+    }
+
+    fn exit_message(&self, kind: Kind, code: Option<i32>, tail: &str) -> String {
+        if self.llvm_abort == Some(LlvmAbort::InvalidCast)
+            && code == Some(0xC000_0409_u32 as i32)
+            && kind != Kind::Profile
+            && self.panic.is_none()
+            && tail.is_empty()
+        {
+            return "LLVM aborted after an invalid cast (0xC0000409). Include launcher.log in your report.".into();
+        }
+        diagnose_failure(kind, code, self, tail)
     }
 
     fn startup_error(&self, kind: Kind, code: Option<i32>, tail: &str) -> Option<StartupError> {
@@ -975,6 +1101,7 @@ impl Runner {
                 failed: false,
                 cancelled: false,
                 startup_error: None,
+                gpu_device_reason: None,
             },
         };
         *active = Active {
@@ -1024,6 +1151,10 @@ impl Runner {
                             let (message, startup_error) =
                                 diagnose_exit(kind, &report, &root, &config.paths.data_dir);
                             output.status.startup_error = startup_error;
+                            if let Some(reason) = report.diagnostics.gpu_device_reason(kind, report.exit.code()) {
+                                output.status.gpu_device_reason = Some(reason);
+                                output.note(format!("Direct3D reported {reason}."));
+                            }
                             if let Some(hint) = report.diagnostics.packs_hint(kind, report.exit.code())
                             {
                                 output.note(message);
@@ -1273,7 +1404,7 @@ fn diagnose_exit(
     let code = report.exit.code();
     let diagnostics = &report.diagnostics;
     // Keep the original diagnosis in launcher.log even when the UI offers recovery.
-    let message = diagnose_run(kind, code, diagnostics.panic.as_deref(), &tail);
+    let message = diagnostics.exit_message(kind, code, &tail);
     (message, diagnostics.startup_error(kind, code, &tail))
 }
 
@@ -1319,13 +1450,16 @@ fn commit_failure(lower: &str) -> bool {
         || lower.contains("windows commit limit reached")
 }
 
-fn diagnose_run(kind: Kind, code: Option<i32>, panic: Option<&str>, crash_tail: &str) -> String {
+fn diagnose_failure(kind: Kind, code: Option<i32>, diagnostics: &Diagnostics, crash_tail: &str) -> String {
     let Some(raw) = code else {
         return format!("{} ended unexpectedly", kind.label());
     };
     let hex = raw as u32;
     let lower = crash_tail.to_ascii_lowercase();
     if matches!(hex, 0x887A_0005..=0x887A_0007) {
+        if kind == Kind::Play && hex == 0x887A_0005 && diagnostics.gpu_diagnostics_off {
+            return "GPU failure (0x887A0005). GPU crash details were off. Enable them to collect more information in launcher.log if the crash repeats. This may reduce performance.".into();
+        }
         return format!("GPU failure (0x{hex:08X}). Check the driver and see launcher.log for details.");
     }
     if commit_failure(&lower) {
@@ -1345,7 +1479,7 @@ fn diagnose_run(kind: Kind, code: Option<i32>, panic: Option<&str>, crash_tail: 
         {
             return format!("{} stopped after a reported GPU failure (exit 0x{hex:08X}). Check launcher.log for the device error.", kind.label());
         }
-        if let Some(panic) = panic {
+        if let Some(panic) = diagnostics.panic.as_deref() {
             return diagnose_panic(kind, code, panic);
         }
     }
@@ -1387,6 +1521,20 @@ fn diagnose_run(kind: Kind, code: Option<i32>, panic: Option<&str>, crash_tail: 
             format!("{} stopped unexpectedly (0xC0000409). This code alone does not identify the cause. Check launcher.log for the last error (Console → Open Logs Folder).", kind.label())
         }
         0x8000_0003 => {
+            // These offsets refer to one game image. The fixed mode in
+            // dxgi::display_size is independent of the output (#1198, #445).
+            if kind == Kind::Play && module == "larp-image-b99f876b74d4a77f.dll" {
+                if game_offset == Some(0x19f4f58) {
+                    return "Game breakpoint at +0x19f4f58 (0x80000003). The 3840×2160 mode in the log is fixed and can differ from your output resolution. Include launcher.log and crashes.log in your report.".into();
+                }
+                // #428, #540, #940: a setting to try, not a proven cause.
+                if game_offset == Some(0x56a2afd)
+                    && diagnostics.ultrawide_requested
+                    && diagnostics.ultrawide_patched
+                {
+                    return "Game breakpoint at +0x56a2afd (0x80000003). Try turning off Ultrawide in Graphics and restarting the game.".into();
+                }
+            }
             if game_offset == Some(0x3e42541) {
                 "Game Assertion (0x80000003): Missing data\\ttdb\\graphics\\ttdb_graphics.ttpf in your game folder. Re-verify your game dump.".into()
             } else if matches!(game_offset, Some(0x2237178 | 0x2237320)) {
@@ -1480,6 +1628,7 @@ mod tests {
     const HOST: &str = "2026-12-12T10:41:33.655710Z ERROR larp_gpu::host: host device: no D3D12 device; command lists will not run error=Fehler (0x887E0003)";
     const SDK: &str = "Error: The D3D12 SDK version configuration of the host exe is invalid.";
     const PIECES: &str = "Error: no table of the pieces' functions for this build (pieces): streamed buffers cannot be bound";
+    const IMAGE: &str = r"Error: LoadLibraryExW(C:\cache (local)\images\larp-image-12fcea8f20a2828b.dll) failed: Invalid access to memory location. (os error 998)";
     const THROW: &str = "larp: unhandled exception 0xe06d7363 at KERNELBASE.dll+0xc56ca (C++ .J = 0x887e0003 thrown)";
     const XDXR: &str = "  title said: D3D12 XDXR Error:";
     const CPP: i32 = 0xE06D_7363_u32 as i32;
@@ -1492,6 +1641,14 @@ mod tests {
             diagnostics.observe(&line, &line.text.to_ascii_lowercase());
         }
         diagnostics
+    }
+
+    fn diagnose_run(kind: Kind, code: Option<i32>, panic: Option<&str>, tail: &str) -> String {
+        Diagnostics {
+            panic: panic.map(str::to_owned),
+            ..Diagnostics::default()
+        }
+        .exit_message(kind, code, tail)
     }
 
     fn recovery(kind: Kind, code: i32, stderr: &[&str]) -> Option<StartupError> {
@@ -1602,6 +1759,7 @@ mod tests {
         for (error, key) in [
             (Some(StartupError::Agility), serde_json::json!("agility")),
             (Some(StartupError::GameBuild), serde_json::json!("gameBuild")),
+            (Some(StartupError::GameImage), serde_json::json!("gameImage")),
             (None, serde_json::Value::Null),
         ] {
             let status = serde_json::to_value(Status {
@@ -1613,10 +1771,12 @@ mod tests {
                 done: None,
                 total: None,
                 startup_error: error,
+                gpu_device_reason: None,
             })
             .unwrap();
             assert_eq!(status["message"], THROW);
             assert_eq!(status["startupError"], key);
+            assert!(status["gpuDeviceReason"].is_null());
         }
     }
 
@@ -1632,7 +1792,12 @@ mod tests {
             Some(StartupError::GameBuild)
         );
         assert_eq!(recovery(Kind::Shaders, 1, &[PIECES]), None);
-        for text in [HOST, SDK, PIECES] {
+        assert_eq!(
+            recovery(Kind::Play, 1, &[IMAGE]),
+            Some(StartupError::GameImage)
+        );
+        assert_eq!(recovery(Kind::Shaders, 1, &[IMAGE]), None);
+        for text in [HOST, SDK, PIECES, IMAGE] {
             assert_eq!(recovery(Kind::Profile, 1, &[text]), None);
             assert_eq!(
                 recovery(Kind::Play, 1, &[text, "Error: missing file"]),
@@ -1665,6 +1830,28 @@ mod tests {
             &format!("{PIECES} (ignored)"),
         ] {
             assert_eq!(recovery(Kind::Play, 1, &[text]), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn game_image_recovery_matches_the_loader_across_windows_languages() {
+        let localized = IMAGE.replace("Invalid access to memory location.", "Ungültiger Zugriff.");
+        let no_relocations =
+            format!("{localized} (image has no relocations; its preferred base may be taken)");
+        for line in [&localized, &no_relocations] {
+            assert_eq!(
+                recovery(Kind::Play, 1, &[line]),
+                Some(StartupError::GameImage)
+            );
+        }
+        for line in [
+            IMAGE.replace("998", "1998"),
+            IMAGE.replace("larp-image-", "other-"),
+            IMAGE.replace("12fcea8f20a2828b", "invalid"),
+            format!("title said: {IMAGE}"),
+            format!("{IMAGE} (ignored)"),
+        ] {
+            assert_eq!(recovery(Kind::Play, 1, &[&line]), None, "{line}");
         }
     }
 
@@ -1781,6 +1968,69 @@ mod tests {
     }
 
     #[test]
+    fn game_breakpoint_guidance_requires_matching_exit_image_and_direct_site() {
+        let display = BREAK.replace("4da6315", "19f4f58");
+        let wide = BREAK.replace("4da6315", "56a2afd");
+        let active = "2026-12-12T07:25:47.262617Z  INFO vodka::mods: ultrawide on res=3440x1440 patching=true toggled=true hosted=false";
+        let applied = "uw: patched the game in memory at 0x7ffcfc920000 (118 patches)";
+        let mode = "INFO larp_gpu::dxgi: display: the mode reported to the title width=3840 height=2160";
+        let message = |lines: &[&str]| {
+            let d = diagnostics(lines);
+            d.exit_message(Kind::Play, BREAK_EXIT, &d.fault.join("\n"))
+        };
+        let text = message(&[mode, &display]);
+        assert!(text.contains("+0x19f4f58") && text.contains("output resolution"));
+        assert!(text.contains("launcher.log") && text.contains("crashes.log"));
+        assert!(!text.contains("Ultrawide") && !text.contains("AMD"));
+        assert_eq!(text, message(&[active, applied, &display]));
+        assert!(message(&[active, applied, &wide]).contains("turning off Ultrawide"));
+        assert!(message(&[applied, active, &wide]).contains("turning off Ultrawide"));
+
+        for header in [&display, &wide] {
+            let d = diagnostics(&[active, applied]);
+            for other in [
+                header.replace("b99f876b74d4a77f", "b99f876b74d4a770"),
+                header.replace("larp-image-", "other-"),
+                header.replace("unhandled", "first-chance"),
+                header.replace("0x80000003", "0xc0000005"),
+                format!("{header}0"),
+                format!("{BREAK}\n  #1  {}", header.split_once(" at ").unwrap().1),
+                format!("{header}\n{BREAK}"),
+            ] {
+                assert!(!d.exit_message(Kind::Play, BREAK_EXIT, &other).contains("Game breakpoint at"), "{other}");
+            }
+            for (kind, exit) in [(Kind::Shaders, BREAK_EXIT), (Kind::Profile, BREAK_EXIT), (Kind::Play, Some(1))] {
+                assert!(!d.exit_message(kind, exit, header).contains("Game breakpoint at"));
+            }
+            let oom = format!("{header}\ntitle said: Windows commit limit reached");
+            assert!(d.exit_message(Kind::Play, BREAK_EXIT, &oom).contains("1455"));
+        }
+        for other in [
+            mode.to_owned(),
+            format!("title said: {active}"),
+            active.replace("patching=true", "patching=false"),
+            active.replace("toggled=true", "toggled=false"),
+            active.replace("hosted=false", "hosted=true"),
+        ] {
+            assert!(!message(&[&other, applied, &wide]).contains("Ultrawide"), "{other}");
+        }
+        for failed in [
+            "uw: the host went on without the patches; none made",
+            "uw: game image not found in memory; no ultrawide patches",
+            "uw: game code differs at 0x1234; no ultrawide patches",
+            "uw: patched the game in memory at 0x1234 (0 patches)",
+            "uw: patched the game in memory at 0xZZZ (118 patches)",
+            "title said: uw: patched the game in memory at 0x1234 (118 patches)",
+        ] {
+            assert!(!message(&[active, failed, &wide]).contains("Ultrawide"), "{failed}");
+        }
+        assert!(!message(&[active, &wide]).contains("Ultrawide"));
+        assert!(!message(&[applied, &wide]).contains("Ultrawide"));
+        assert!(!message(&[active, &wide, applied]).contains("Ultrawide"));
+        assert!(!message(&[applied, &wide, active]).contains("Ultrawide"));
+    }
+
+    #[test]
     fn breakpoint_hints_require_the_actual_game_fault_site() {
         let diagnose = |tail: &str| diagnose_run(Kind::Play, Some(0x8000_0003_u32 as i32), None, tail);
         let direct = "unhandled exception 0x80000003 at larp-image-test.dll+0x2219650";
@@ -1836,6 +2086,73 @@ mod tests {
     }
 
     #[test]
+    fn device_removal_preserves_the_specific_driver_reason_alongside_the_process_exit() {
+        const HUNG: &str = "larp: host GPU failure: host GPU device removed after a submission of 2 lists; device removed: GPU reagiert nicht. (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1)";
+        const RESET: &str = "larp: host GPU failure: no list for the copy queue; device removed: The GPU will not respond to more commands, most likely because some other application submitted invalid commands.";
+        const CONTINUED: &str = "The calling application should re-create the device and continue. (0x887A0007); no debug layer messages (LARP_D3D12_DEBUG=1)";
+        let exit = Some(0x887A_0005_u32 as i32);
+        let reason = |lines: &[&str]| diagnostics(lines).gpu_device_reason(Kind::Play, exit);
+        let hung = Some("DXGI_ERROR_DEVICE_HUNG (0x887A0006)");
+        let reset = Some("DXGI_ERROR_DEVICE_RESET (0x887A0007)");
+        assert_eq!(reason(&[HUNG]), hung);
+        assert_eq!(reason(&[RESET, CONTINUED]), reset);
+        assert_eq!(reason(&[&format!("{RESET} {CONTINUED}")]), reset);
+        assert_eq!(reason(&[HUNG, RESET, CONTINUED]), reset);
+        assert_eq!(reason(&[RESET, "another line", CONTINUED]), None);
+        assert_eq!(reason(&[RESET, "title said: (0x887A0007)"]), None);
+        assert_eq!(reason(&[HUNG, "larp: host GPU failure: no list"]), None);
+        assert_eq!(reason(&[HUNG, THROW]), None);
+        assert_eq!(reason(&[&format!("title said: {HUNG}")]), None);
+        assert_eq!(reason(&[&format!("ERROR larp_gpu::host: {HUNG}")]), None);
+        assert_eq!(reason(&["larp: host GPU failure: bad; debug layer: x; device removed: (0x887A0006)"]), None);
+        assert_eq!(reason(&["larp: host GPU failure: x; device removed: (0x887A0005); debug layer: (0x887A0006)"]), None);
+        let mut stdout = Diagnostics::default();
+        stdout.observe(&Line { source: "stdout", text: HUNG.into() }, &HUNG.to_ascii_lowercase());
+        assert_eq!(stdout.gpu_device_reason(Kind::Play, exit), None);
+        let d = diagnostics(&[HUNG]);
+        assert!(d.exit_message(Kind::Play, exit, "").starts_with("GPU failure (0x887A0005)"));
+        assert_eq!(d.gpu_device_reason(Kind::Shaders, exit), None);
+        assert_eq!(d.gpu_device_reason(Kind::Profile, exit), None);
+        assert_eq!(d.gpu_device_reason(Kind::Play, Some(0x887A_0007_u32 as i32)), None);
+    }
+
+    #[test]
+    fn offer_gpu_details_only_for_an_explicit_uninstrumented_removal() {
+        const OFF: &str = "larp: host GPU failure: host GPU device removed after 1 submissions sent ahead of 32 lists; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: Экземпляр устройства GPU приостановлен. (0x887A0005)";
+        let exit = Some(0x887A_0005_u32 as i32);
+        let message = |lines: &[&str]| {
+            let d = diagnostics(lines);
+            d.exit_message(Kind::Play, exit, &d.fault.join("\n"))
+        };
+        let hint = message(&[OFF]);
+        assert!(hint.starts_with("GPU failure (0x887A0005). GPU crash details were off."));
+        assert!(hint.contains("launcher.log") && hint.contains("performance"));
+        let generic = message(&[]);
+        assert_ne!(generic, hint);
+        for line in [
+            OFF.replace("no GPU diagnostics requested.", "no device-removed data from this D3D12."),
+            OFF.replace("device removed after", "queue failed after"),
+            format!("title said: {OFF}"),
+            format!("ERROR larp_gpu::host: {OFF}"),
+        ] {
+            assert_eq!(message(&[&line]), generic, "{line}");
+        }
+        assert_eq!(message(&[OFF, "larp: host GPU failure: device removed"]), generic);
+        let mut stdout = Diagnostics::default();
+        stdout.observe(&Line { source: "stdout", text: OFF.to_owned() }, &OFF.to_ascii_lowercase());
+        assert_eq!(stdout.exit_message(Kind::Play, exit, OFF), generic);
+        let d = diagnostics(&[OFF]);
+        for (kind, code) in [
+            (Kind::Shaders, exit),
+            (Kind::Profile, exit),
+            (Kind::Play, Some(0x887A_0006_u32 as i32)),
+            (Kind::Play, Some(0xC000_0409_u32 as i32)),
+        ] {
+            assert_eq!(d.exit_message(kind, code, OFF), diagnose_run(kind, code, None, OFF));
+        }
+    }
+
+    #[test]
     fn gpu_exits_keep_their_code_even_after_a_caught_panic() {
         for code in [0x887A_0005_u32, 0x887A_0006, 0x887A_0007] {
             for kind in [Kind::Play, Kind::Shaders] {
@@ -1843,6 +2160,55 @@ mod tests {
                 assert!(text.starts_with(&format!("GPU failure (0x{code:08X})")), "{text}");
             }
         }
+    }
+
+    #[test]
+    fn llvm_cast_requires_the_terminal_stderr_pair_and_a_matching_fast_fail() {
+        let header = "Program aborted due to an unhandled Error:";
+        let cast = "Invalid cast (Producer: 'LLVM7.0.1' Reader: 'LLVM 7.0.1')";
+        let code = Some(0xC000_0409_u32 as i32);
+        let matched = diagnostics(&[header, cast]);
+        for kind in [Kind::Play, Kind::Shaders] {
+            let message = matched.exit_message(kind, code, "");
+            assert!(message.contains("LLVM") && message.contains("0xC0000409"));
+        }
+        for (kind, exit, tail) in [
+            (Kind::Profile, code, ""),
+            (Kind::Play, Some(1), ""),
+            (Kind::Play, code, "host GPU failure: device removed"),
+        ] {
+            assert_eq!(
+                matched.exit_message(kind, exit, tail),
+                diagnose_run(kind, exit, None, tail)
+            );
+        }
+        for lines in [
+            vec![],
+            vec![header],
+            vec![cast],
+            vec![header, "progress", cast],
+            vec![header, cast, "progress"],
+            vec![header, "title said: Invalid cast"],
+            vec!["panicked at src/lib.rs:5", header, cast],
+        ] {
+            let d = diagnostics(&lines);
+            assert_eq!(
+                d.exit_message(Kind::Play, code, ""),
+                diagnose_run(Kind::Play, code, d.panic.as_deref(), "")
+            );
+        }
+        let mut d = diagnostics(&[header]);
+        d.observe(
+            &Line {
+                source: "stdout",
+                text: cast.into(),
+            },
+            &cast.to_ascii_lowercase(),
+        );
+        assert_eq!(
+            d.exit_message(Kind::Play, code, ""),
+            diagnose_run(Kind::Play, code, None, "")
+        );
     }
 
     #[test]

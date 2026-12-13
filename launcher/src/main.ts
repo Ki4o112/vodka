@@ -459,19 +459,29 @@ function setNotice(text?: unknown, error = false, actions?: NoticeAction[]): voi
   if (recovery) el('notice')?.scrollIntoView({ block: 'nearest' })
 }
 
-function refineFailureNotice({ message: raw, startupError }: ProcessStatus): { text: string; actions: NoticeAction[] } {
+function refineFailureNotice({ message: raw, startupError, gpuDeviceReason }: ProcessStatus): { text: string; actions: NoticeAction[] } {
   // Keep native crash details in the console. Only the current child's diagnosis
   // can offer a startup action, never an HRESULT quoted in another message.
   const logs = { label: 'Open Logs Folder', action: 'open-logs' }
+  // Only the native diagnosis has the matching game image and this run's
+  // Ultrawide patch state. Avoid unrelated setup fixes for these breakpoints.
+  if (raw.startsWith('Game breakpoint at +0x56a2afd (0x80000003).')) {
+    return { text: raw, actions: [{ label: 'Open Graphics Settings', action: 'notice-open-graphics', primary: true }, logs] }
+  }
+  if (raw.startsWith('Game breakpoint at +0x19f4f58 (0x80000003).')) {
+    return { text: raw, actions: [logs] }
+  }
   if (startupError === 'agility') {
     return {
       text: 'Direct3D 12 failed to start (0x887E0003). Check the Agility SDK and install or repair it if needed.',
       actions: [{ label: 'Open Runtimes', action: 'notice-open-runtimes', primary: true }, logs],
     }
   }
-  if (startupError === 'gameBuild') {
+  if (startupError === 'gameBuild' || startupError === 'gameImage') {
     return {
-      text: 'Unsupported game build. Choose a folder with an unmodified game_scarlett_master.exe from a supported build.',
+      text: startupError === 'gameImage'
+        ? 'Windows could not load the game image (error 998). Check that the selected folder contains the original game_scarlett_master.exe.'
+        : 'Unsupported game build. Choose a folder with an unmodified game_scarlett_master.exe from a supported build.',
       actions: [{ label: 'Choose Folder', action: 'notice-pick-game', primary: true }, logs],
     }
   }
@@ -485,6 +495,16 @@ function refineFailureNotice({ message: raw, startupError }: ProcessStatus): { t
   }
   const missingFixes = setupChecks.filter(isBulkSetupFix)
   const warnings = setupChecks.filter(c => (c.status === 'bad' || c.status === 'warn') && !c.fix)
+
+  const reason = gpuCode?.toUpperCase() === '887A0005' && gpuDeviceReason
+    ? ' · ' + t('Direct3D reported {0}.', gpuDeviceReason)
+    : ''
+  if (raw.startsWith('GPU failure (0x887A0005). GPU crash details were off.')) {
+    const actions: NoticeAction[] = [{ label: 'GPU crash details', action: 'notice-open-gpu-diagnostics', primary: true }]
+    if (missingFixes.length) actions.push({ label: 'Open PC Setup', action: 'notice-open-setup' })
+    const text = reason ? backendText(raw) + reason : raw
+    return { text, actions: [...actions, logs] }
+  }
 
   const actions: NoticeAction[] = []
   if (missingFixes.length > 0) {
@@ -522,7 +542,7 @@ function refineFailureNotice({ message: raw, startupError }: ProcessStatus): { t
     if (missingFixes.length > 0) {
       const names = missingFixes.map(c => t(c.title)).join(', ')
       return {
-        text: t('{0}. Review these items in PC Setup and try again: {1}.', prefix, names),
+        text: t('{0}. Review these items in PC Setup and try again: {1}.', prefix, names) + reason,
         actions: [...actions, { label: t('Open Logs Folder'), action: 'open-logs' }],
       }
     }
@@ -547,7 +567,7 @@ function refineFailureNotice({ message: raw, startupError }: ProcessStatus): { t
 
     const nextStep = tips.length > 0 ? t('To reduce GPU memory pressure: {0}.', tips.join('; ')) : ''
     return {
-      text: t('{0}. {1} If this continues, share your logs.', prefix, nextStep),
+      text: t('{0}. {1} If this continues, share your logs.', prefix, nextStep) + reason,
       actions: [
         { label: t('Open Graphics Settings'), action: 'notice-open-graphics', primary: true },
         { label: t('Open Logs Folder'), action: 'open-logs' },
@@ -3872,6 +3892,21 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       else selectTab('Settings')
       el('category-graphics')?.focus()
       break
+    case 'notice-open-gpu-diagnostics': {
+      // The switch can be hidden by a previous Advanced search. Selecting
+      // it here leaves the performance trade-off to the player.
+      capturingBind = null
+      search = ''
+      const filter = el<HTMLInputElement>('setting-search')
+      if (filter) filter.value = ''
+      settingsTab = 'advanced'
+      if (tab === 'Settings') drawSettingsTabContent()
+      else selectTab('Settings')
+      const option = el('option-gpuCrashDiagnostics')
+      option?.focus({ preventScroll: true })
+      option?.closest('.setting-row')?.scrollIntoView({ block: 'center' })
+      break
+    }
     case 'hero-play':
     case 'topbar-launch':
       if (process?.active) await stopProcess()
