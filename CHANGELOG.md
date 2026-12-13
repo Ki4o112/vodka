@@ -23,6 +23,11 @@
 - GTX 16 and other cards below ray-tracing tier 1.1 translate the ray-query programs without inline queries (PR #1407; `LARP_RT_STUB=off` turns it off).
 - Updater, portable relaunch and save import fixes (PR #1394), clearer startup failures (PR #1507), 2560x1080 in the launcher (PR #1518), steadier frame-wait deadlines (PR #1519), NVIDIA heap message (PR #1517), fewer pager atomics (PR #1401).
 
+### Textures at speed, sun shadows, shader cache (not confirmed in game)
+- Road and nearby textures stay sharper while driving on hosts below the game's frame rate: its per-frame mip request limits are raised by the frames it misses (PR #1296; `LARP_TEX_JOB_LIMITS=off`, `LARP_TEX_SPEED_DEMOTE=off`).
+- The remaining tiled sun shadow programs run on paired lanes, a little less GPU time in sunlit scenes (PR #1208).
+- A damaged pipeline hint file keeps its valid lines (PR #1521); submission buffers are reused, less CPU time on smaller processors (PR #678).
+
 ### Keyboard and mouse
 - In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
