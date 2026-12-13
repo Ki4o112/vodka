@@ -18,6 +18,11 @@
 - NVIDIA profiles made by hand are found by the program's name (PR #1389); the menu slider is hit-tested against the drawn picture (PR #1396).
 - Less CPU time for acceleration structure batches, texture copies and mip readback (PR #1464, #1465, #1474, #1475, #1426).
 
+### Memory, older cards, launcher (not confirmed in game)
+- Freed video memory ranges are reused for uploaded buffers, against memory creeping over the budget (PR #1441).
+- GTX 16 and other cards below ray-tracing tier 1.1 translate the ray-query programs without inline queries (PR #1407; `LARP_RT_STUB=off` turns it off).
+- Updater, portable relaunch and save import fixes (PR #1394), clearer startup failures (PR #1507), 2560x1080 in the launcher (PR #1518), steadier frame-wait deadlines (PR #1519), NVIDIA heap message (PR #1517), fewer pager atomics (PR #1401).
+
 ### Keyboard and mouse
 - In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
