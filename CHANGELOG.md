@@ -34,6 +34,11 @@
 - When the game folder lacks a file the game needs, the launcher names the missing function instead of a bare 0xC0000409 (PR #1327; #1325, #1442).
 - PC Setup warns when the drive holding the graphics driver's shader cache is low on space (PR #1408).
 
+### Frame rate (not confirmed to add frames)
+- Gameplay submissions reach the card earlier on 16+ thread processors, and the submit threads no longer run in Windows' efficiency mode on hybrid CPUs (PR #732, #1210).
+- Fewer stalls: texture heaps compact on their own thread and the submit thread waits less on geometry searches (PR #947, #1294, #725).
+- Programs that only test for infinity keep the fast multiply; tester saw four shaders 10-25% cheaper (PR #1065).
+
 ### Keyboard and mouse
 - In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
