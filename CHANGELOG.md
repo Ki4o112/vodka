@@ -12,6 +12,12 @@
 - A frame batch take with an empty context pool (PR #1428, #1237), Radeon low-memory startup assertion (PR #1376, #1198), save blob sizes (PR #1324), xmem and gfx error paths (PR #1393, #1397), sampler fallbacks (PR #1272).
 - Shift and Ctrl in the radio wheel while driving (PR #1435), input method off for the game window (PR #1440), `get-runtimes.ps1` on Windows PowerShell 5.1 (PR #1439).
 
+### Local shadows, stability and speed (not confirmed in game)
+- Black rectangles at night with ray-traced local shadows above Low: 64 shadowed lights a tile and a plain visibility atlas (PR #533, on top of #1241; #1269, #1431, #1487).
+- Three use-after-free races on cancelled async calls, faults inside the crash handler and a reference count race (PR #1391, #1392, #1423).
+- NVIDIA profiles made by hand are found by the program's name (PR #1389); the menu slider is hit-tested against the drawn picture (PR #1396).
+- Less CPU time for acceleration structure batches, texture copies and mip readback (PR #1464, #1465, #1474, #1475, #1426).
+
 ### Keyboard and mouse
 - In workouts and other paired trigger prompts the mouse buttons pull LT and RT within a quarter second instead of creeping for more than a second (#1356). `TriggerRampMs = 1250` in `bindings.ini` brings the slow squeeze back (#891).
 - `AutoPadLayout = 0` in `bindings.ini` sends the keys as bound instead of following the title's controller layout on foot and in vehicles (#1202).
