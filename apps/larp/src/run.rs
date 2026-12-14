@@ -4,6 +4,9 @@ use anyhow::{Context, Result};
 
 use crate::{Console, Unimplemented};
 
+#[path = "gi_ultra.rs"]
+mod gi_ultra;
+
 pub fn run(
     exe: &Path,
     unimplemented: Unimplemented,
@@ -22,13 +25,25 @@ pub fn run(
     larp_hle::modules::lifecycle::wait_for_previous();
     let cfg = larp_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
-    let prepared = larp_loader::prepare(&original)?;
+    let mut prepared = larp_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
     match larp_game::identify(&hash) {
         Some(build) => println!("build          {} ({hash})", build.label),
         None => println!("build          unknown ({hash})"),
     }
 
+    // Patch only the loader's private copy. The original hash selects the
+    // supported image, and both ends of the table must be file-backed.
+    if hash.as_str() == gi_ultra::BUILD {
+        let start = prepared.info.rva_to_file_offset(gi_ultra::TABLE);
+        let end = prepared.info.rva_to_file_offset(gi_ultra::TABLE + gi_ultra::SIZE as u32 - 1);
+        let table = start.zip(end).and_then(|(lo, hi)| prepared.bytes.get_mut(lo as usize..=hi as usize));
+        if table.is_some_and(gi_ultra::repair) {
+            tracing::info!("reflections: restored finite Ultra GI ranges in the prepared image");
+        } else {
+            tracing::warn!("reflections: unrecognized GI table, leaving ranges unchanged");
+        }
+    }
     let images = cfg.cache_subdir("images")?;
     larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     // Our replacement shaders, before the title starts.
@@ -119,6 +134,9 @@ pub fn run(
         println!("not executing (pass --execute to start the title)");
         return Ok(());
     }
+    // Host device creation (including upscaler setup) can map driver caches
+    // before the title has a chance to reserve its 32-bit graphics heap.
+    larp_hle::modules::xmem::reserve_low4g_cushion();
     // Issue #121 / #96: prevent Windows display sleep and screensavers while playing
     // (especially on gamepad / cutscenes where no mouse/keyboard events arrive).
     struct SleepInhibitGuard;
@@ -232,10 +250,6 @@ pub fn run(
     // USB haptics (ported from larpcity/larp #1525/#1380/#1672): hooks into
     // the title before it runs, and their release when `run` returns.
     larp_hle::modules::gameinput::install_dualsense_triggers();
-    // Address space below 4 GiB held back for the title's own 32-bit
-    // allocations, before the host D3D12 device (AMD's driver can use up the
-    // low 4 GiB when it is created) exists.
-    larp_hle::modules::xmem::reserve_low4g_cushion();
     struct PadReleaseGuard;
     impl Drop for PadReleaseGuard {
         fn drop(&mut self) {
@@ -254,13 +268,6 @@ pub fn run(
         } else {
             tracing::warn!("parachute mission guard unavailable for this title image");
         }
-    }
-    // A take that finds the frame batch pool empty waits for a context
-    // instead of stopping at the take's own int3.
-    if larp_loader::enable_frame_batch_take(&hash, image.base()) {
-        tracing::info!("frame batch take recovery enabled");
-    } else {
-        tracing::warn!("frame batch take recovery unavailable for this title image");
     }
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
     larp_hle::modules::kernel::report_host_aborts();
@@ -295,6 +302,10 @@ pub fn run(
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
     let rr_at_start = dlss(&hash, &image)?;
+    // The upscaler is optional. The GPU is required for CPU-addressed
+    // textures, including the first water readback. Stop before spawn_main
+    // with the original initialization error instead of aborting there.
+    larp_gpu::require_gameplay_device().map_err(anyhow::Error::msg)?;
     apply_denoiser_patches(&hash, image.base(), rr_at_start);
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
