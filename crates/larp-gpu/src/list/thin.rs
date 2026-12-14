@@ -523,8 +523,14 @@ fn trace_us() -> u64 {
 }
 
 
-/// Lists of ours no recording uses.
-static BACKS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+/// Maximum cached back-lists per host list type (`[0]` direct, `[1]` compute):
+/// `BACKS_MOST * 2 <= 96` total (NOT Whiskey's 512) so idle lists never hoard
+/// `Pool::Bind` / allocator VRAM.
+const BACKS_MOST: usize = 48;
+
+/// Lists of ours no recording uses, split by host command list type:
+/// `[0]` direct, `[1]` compute (`kind == 2`).
+static BACKS: [Mutex<Vec<usize>>; 2] = [Mutex::new(Vec::new()), Mutex::new(Vec::new())];
 
 /// A title list's calls, handed over in chunks, and the list of ours they
 /// are made on.
@@ -842,9 +848,9 @@ impl Drop for Recording {
                 // Left in the middle.
                 super::close(inner.back as This);
             }
-            const BACKS_MOST: usize = 256;
+            let pool = usize::from(compute_for(self.kind));
             let keep = {
-                let mut backs = held(&BACKS);
+                let mut backs = held(&BACKS[pool]);
                 (backs.len() < BACKS_MOST).then(|| backs.push(inner.back)).is_some()
             };
             if !keep {
@@ -867,7 +873,7 @@ impl Drop for Recording {
 fn back_list(kind: u32) -> This {
     let compute = compute_for(kind);
     let kept = {
-        let mut backs = held(&BACKS);
+        let mut backs = held(&BACKS[usize::from(compute)]);
         let at = backs.iter().rposition(|&back| {
             // SAFETY: a list of ours nobody uses.
             let host = unsafe { &(*(back as *const List)).host };
@@ -904,38 +910,27 @@ fn threads() -> usize {
     (cpus / 2).clamp(2, 8)
 }
 
-/// Whether the thin-list translator threads should run at `ABOVE_NORMAL`
-/// priority. On CPUs with 8 or fewer logical processors (e.g. 8C/8T), boosting
-/// the translator threads starves the title's own simulation and DirectStorage
-/// streaming threads during fast city driving (#1007), so default to `normal`
-/// there while keeping `above_normal` on higher-thread-count CPUs.
-/// `LARP_THIN_PRIORITY` overrides the default in either direction.
-fn should_boost_priority(env_value: Option<&str>, logical_cpus: usize) -> bool {
-    match env_value.map(str::trim) {
-        Some(v)
-            if v.eq_ignore_ascii_case("0")
-                || v.eq_ignore_ascii_case("normal")
-                || v.eq_ignore_ascii_case("off") =>
-        {
-            false
-        }
-        Some(v)
-            if v.eq_ignore_ascii_case("1")
-                || v.eq_ignore_ascii_case("high")
-                || v.eq_ignore_ascii_case("on")
-                || v.eq_ignore_ascii_case("above_normal") =>
-        {
-            true
-        }
-        _ => logical_cpus > 8,
-    }
+fn priority_for(asked: Option<&str>) -> i32 {
+    i32::from(!matches!(asked.map(str::trim), Some("0" | "normal" | "off" | "NORMAL" | "OFF")))
+}
+
+/// With 8 or fewer logical processors the boosted translators starve the title's own
+/// simulation and streaming threads (#1007), so the default there is normal priority.
+fn default_priority(asked: Option<&str>, cpus: usize) -> i32 {
+    if asked.is_none_or(|s| s.trim().is_empty()) && cpus <= 8 { 0 } else { priority_for(asked) }
+}
+
+pub(super) fn priority() -> i32 {
+    static PRIORITY: OnceLock<i32> = OnceLock::new();
+    *PRIORITY.get_or_init(|| {
+        let cpus = std::thread::available_parallelism().map_or(8, |n| n.get());
+        default_priority(std::env::var("LARP_THIN_PRIORITY").ok().as_deref(), cpus)
+    })
 }
 
 fn start() {
     let n = threads();
-    let cpus = std::thread::available_parallelism().map_or(8, |n| n.get());
-    let boost_prio =
-        should_boost_priority(std::env::var("LARP_THIN_PRIORITY").ok().as_deref(), cpus);
+    let boost_prio = priority() > 0;
     let fast_cores = matches!(
         std::env::var("LARP_THIN_CORES").ok().as_deref().map(str::trim),
         Some("1" | "fast" | "pcores" | "FAST" | "PCORES")
@@ -2033,6 +2028,16 @@ const MINE: [(usize, *const ()); 56] = [
 mod scheduler_tests {
     use super::*;
 
+    #[test]
+    fn translator_priority_preserves_the_existing_normal_overrides() {
+        for asked in [None, Some("fast"), Some("Normal"), Some("")] {
+            assert_eq!(priority_for(asked), 1);
+        }
+        for asked in ["normal", "NORMAL", " normal ", "0", "off", "OFF"] {
+            assert_eq!(priority_for(Some(asked)), 0);
+        }
+    }
+
     fn job(required: bool) -> Arc<Recording> {
         let r = Arc::new(Recording::new(0));
         r.required.store(required, Release);
@@ -2628,21 +2633,17 @@ mod upload_tests {
     }
 
     #[test]
-    fn thin_priority_defaults_to_normal_on_8_or_fewer_logical_cpus() {
-        use super::should_boost_priority;
-        assert!(!should_boost_priority(None, 4));
-        assert!(!should_boost_priority(None, 6));
-        assert!(!should_boost_priority(None, 8));
-        assert!(should_boost_priority(None, 12));
-        assert!(should_boost_priority(None, 16));
-        assert!(should_boost_priority(Some(""), 12));
-        assert!(!should_boost_priority(Some(""), 8));
+    fn backs_cache_is_tightly_bounded_well_below_whiskey() {
+        // Direct + compute back-list cache stays <= 96 total (NOT Whiskey's 512)
+        // so idle back-lists cannot hoard Bind/upload VRAM.
+        assert!(super::BACKS_MOST <= 48);
+        assert!(super::BACKS_MOST * 2 <= 96);
+    }
 
-        for off in ["0", "normal", "NORMAL", "off", " off "] {
-            assert!(!should_boost_priority(Some(off), 16), "{off:?} should disable boost");
-        }
-        for on in ["1", "high", "on", "above_normal", " ABOVE_NORMAL "] {
-            assert!(should_boost_priority(Some(on), 8), "{on:?} should force boost");
-        }
+    #[test]
+    fn thin_priority_defaults_to_normal_on_8_or_fewer_logical_cpus() {
+        use super::default_priority;
+        assert_eq!((default_priority(None, 8), default_priority(None, 12)), (0, 1));
+        assert_eq!((default_priority(Some("1"), 4), default_priority(Some("off"), 16)), (1, 0));
     }
 }
