@@ -799,6 +799,21 @@ fn archive_breakpoint(header: &str) -> bool {
         .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// The game's assert routine; alone it is a real assert, after a fault it is not.
+fn second_break(header: &str) -> bool {
+    header
+        .strip_prefix("larp: unhandled exception 0x80000003 at larp-image-")
+        .is_some_and(|site| site.ends_with(".dll+0x22106e0"))
+}
+
+fn exception_code(header: &str) -> Option<u32> {
+    let code = header
+        .strip_prefix("unhandled exception 0x")?
+        .split(' ')
+        .next()?;
+    u32::from_str_radix(code, 16).ok()
+}
+
 /// Only the loader's trapping policy emits this header (YCX81, #1327).
 fn trapped_import(line: &str) -> Option<&str> {
     let import = line
@@ -934,6 +949,9 @@ struct Diagnostics {
     panic: Option<String>,
     /// The latest runtime fault header and any following title output.
     fault: Vec<String>,
+    fault_at: Option<Instant>,
+    /// The code of `fault` when the game's own breakpoint followed it.
+    first_code: Option<u32>,
     terminal: Option<StartupError>,
     terminal_backtrace: bool,
     sdk: Option<SdkFailure>,
@@ -963,6 +981,20 @@ impl Diagnostics {
             || trimmed.starts_with("larp: windows commit limit reached")
             || trimmed.starts_with("llvm error: out of memory")
         {
+            // The game's crash handling stops on a breakpoint of its own about a
+            // second after a fault (#931). Keep the fault, not that breakpoint.
+            if line.source == "stderr"
+                && second_break(trimmed)
+                && self
+                    .fault_at
+                    .is_some_and(|at| at.elapsed() < Duration::from_secs(30))
+                && let Some(code) = self.fault.first().and_then(|header| exception_code(header))
+            {
+                self.first_code = Some(code);
+                return;
+            }
+            self.fault_at = Some(Instant::now());
+            self.first_code = None;
             // #908: the runtime can continue after device creation failed. Only
             // the matching throw in this child can tie a later fault to the SDK.
             self.sdk = (self.sdk == Some(SdkFailure::Host)
@@ -1573,8 +1605,12 @@ fn diagnose_exit(
     data_dir: &Path,
 ) -> (String, Option<StartupError>) {
     let tail = crash_tail(report, root, data_dir);
-    let code = report.exit.code();
     let diagnostics = &report.diagnostics;
+    // The exit code is the last breakpoint's; name the crash by the fault before it.
+    let code = match (report.exit.code(), diagnostics.first_code) {
+        (Some(exit), Some(first)) if exit as u32 == 0x8000_0003 => Some(first as i32),
+        (exit, _) => exit,
+    };
     // Keep the original diagnosis in launcher.log even when the UI offers recovery.
     let message = diagnose_run(kind, code, diagnostics.panic.as_deref(), &tail);
     (message, diagnostics.startup_error(kind, code, &tail))
@@ -1869,6 +1905,35 @@ mod tests {
     fn recovery(kind: Kind, code: i32, stderr: &[&str]) -> Option<StartupError> {
         let d = diagnostics_for(kind, stderr);
         d.startup_error(kind, Some(code), &d.fault.join("\n"))
+    }
+
+    #[test]
+    fn the_games_own_breakpoint_does_not_hide_the_fault_before_it() {
+        let fault = "larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x4eab9b4 (read 0x12d0: nothing mapped there)";
+        let second =
+            "larp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x22106e0";
+        let d = diagnostics(&[fault, "  rax 0x0", second]);
+        assert_eq!(d.fault, [fault.trim_start_matches("larp: ")]);
+        assert_eq!(d.first_code, Some(0xc000_0005));
+        let message = diagnose_run(
+            Kind::Play,
+            Some(0xc000_0005_u32 as i32),
+            None,
+            &d.fault.join("\n"),
+        );
+        assert!(message.contains("inside game code"), "{message}");
+        // With nothing before it, it is the game's assert and stays the fault.
+        let d = diagnostics(&[second]);
+        assert_eq!(d.fault, [second.trim_start_matches("larp: ")]);
+        assert_eq!(d.first_code, None);
+        // A failed archive read's hint survives it too.
+        let hint = |lines: &[&str]| diagnostics(lines).archive_hint(Kind::Play, BREAK_EXIT);
+        let archive = hint(&[PACKS_FAILURE, PACKS_FAILURE, BREAK]);
+        assert!(archive.is_some());
+        assert_eq!(
+            hint(&[PACKS_FAILURE, PACKS_FAILURE, BREAK, second]),
+            archive
+        );
     }
 
     const PACKS_FAILURE: &str = "2026-12-12T12:06:13.169408Z  WARN larp_hle::modules::dstorage: dstorage: request failed: zlib (invalid stored block lengths) options=0x1 archive=\"packs.rpf\" offset=4166680592 source_size=426 read=426 destination_size=672 intermediate_size=0 tag=0 name=\"\" hr=0x8007000d";
