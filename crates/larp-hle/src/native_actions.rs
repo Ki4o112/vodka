@@ -978,10 +978,13 @@ impl LayoutMasks {
     }
 
     /// Every Standard move the game still maps reads as Standard, there is at
-    /// least one, and no other action holds a button one of the four takes.
+    /// least one, and no other action holds a button the completion adds.
     fn reads_standard(&self) -> bool {
         let ours = STANDARD_FOOT.iter().fold(0u16, |bits, &(from, _)| bits | 1 << from);
-        let taken = STANDARD_FOOT.iter().fold(0u16, |bits, &(_, to)| bits | 1 << to);
+        // Only the moves not mapped right now change where their key goes.
+        let added = STANDARD_FOOT.iter()
+            .filter(|&&(from, _)| self.observed & (1 << from) == 0)
+            .fold(0u16, |bits, &(_, to)| bits | 1 << to);
         (self.observed | self.idle_seen) & ours != 0
             && STANDARD_FOOT.iter().all(|&(from, to)| {
                 let i = usize::from(from);
@@ -991,7 +994,7 @@ impl LayoutMasks {
                     self.idle_seen & (1 << from) == 0 || self.idle[i] == 1 << to
                 }
             })
-            && (0..14).all(|i| ours & (1 << i) != 0 || self.common[i] & taken == 0)
+            && (0..14).all(|i| ours & (1 << i) != 0 || self.common[i] & added == 0)
     }
 
     fn resolve(&self, seat: Option<Seat>) -> PadLayout {
@@ -2019,6 +2022,17 @@ mod tests {
         let mut masks = LayoutMasks::default();
         masks.include(LayoutTarget { source: 6, specific: false }, 1 << 6);
         assert_eq!(masks.resolve(Some(Seat::None)), PadLayout::default());
+    }
+
+    #[test]
+    fn another_action_on_a_b_or_l3_does_not_cost_the_reload_key() {
+        // Cover also reading A, B or L3 takes nothing from the one move that
+        // is added here, so X must keep its key (0.7.1 completed this).
+        for button in [6, 5, 10] {
+            let mut masks = standard_without_reload();
+            masks.include(LayoutTarget { source: 11, specific: false }, 1 << button);
+            assert_eq!(masks.resolve(Some(Seat::None)).source(5), 7, "cover on {button}");
+        }
     }
 
     #[test]
