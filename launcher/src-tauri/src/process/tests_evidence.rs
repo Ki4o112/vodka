@@ -882,3 +882,15 @@ fn the_games_own_breakpoint_does_not_hide_the_fault_before_it() {
     assert_eq!(d.fault, [second.trim_start_matches("larp: ")]);
     assert_eq!(d.first_code, None);
 }
+
+#[test]
+fn the_archive_hint_survives_the_games_own_breakpoint() {
+    let second =
+        "larp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x22106e0";
+    let d = diagnostics(&[PACKS_FAILURE, PACKS_FAILURE, BREAK, second]);
+    assert_eq!(d.fault, [BREAK.trim_start_matches("larp: ")]);
+    assert_eq!(
+        d.archive_hint(Kind::Play, BREAK_EXIT),
+        Some("The game could not read packs.rpf. Verify your game files and try again.")
+    );
+}
