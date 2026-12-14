@@ -196,6 +196,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_ALIAS_WHOLE",
     "LARP_ALIAS_SHARE_MIN",
     "LARP_LATEWARP_PATH",
+    // Frame generation and texture streaming: no shader or PSO reads these.
+    "LARP_MFG_UNLOCKER_NATIVE",
+    "LARP_TEX_JOB_LIMITS",
+    "LARP_TEX_SPEED_DEMOTE",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];
