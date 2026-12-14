@@ -75,6 +75,8 @@ const fn dlssg_result_ok(result: i32) -> bool {
 const BUFFER_DEPTH: u32 = 0;
 const BUFFER_MOTION_VECTORS: u32 = 1;
 const BUFFER_HUDLESS: u32 = 2;
+/// Streamline 2.14.16 sl_core_types.h, kBufferTypeBidirectionalDistortionField.
+const BUFFER_DISTORTION: u32 = 50;
 
 /// `ResourceLifecycle::eOnlyValidNow`: Streamline copies the resource on
 /// the list it is tagged with.
@@ -548,6 +550,7 @@ unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     }
 }
 
+// Adapted from timorjay, VODKA #979.
 /// Streamline 2.14.16 resolves each local plugin relative to its OTA cache
 /// during slInit. An access denial in weakly_canonical can leave the plugin
 /// uninitialized and crash the interposer. A missing cache is normal: check
@@ -567,6 +570,24 @@ fn check_ngx_path(
         }
     }
     Ok(())
+}
+
+// Keep the exact SDK call and numeric result in the startup log. F10
+// abbreviates only this prefix so the applicable remedy fits on one row.
+pub(crate) const SUPPORT_RESULT: &str = "slIsFeatureSupported result ";
+
+pub(crate) fn support_error(result: i32) -> String {
+    // Streamline v2.14.16, sl_result.h. This check runs before the driver
+    // reports a maximum multiplier. A failure here says nothing about 4x.
+    let advice = match result {
+        2 => "Update the NVIDIA driver and relaunch the game",
+        3 => "Update Windows and restart the PC",
+        4 => "Enable hardware-accelerated GPU scheduling and reboot",
+        6 => "No supported GPU found. Check the selected GPU and driver",
+        7 => "Selected GPU unsupported. Verify the GPU in launcher.log",
+        _ => "Check the Streamline details in launcher.log",
+    };
+    format!("{SUPPORT_RESULT}{result} - {advice}")
 }
 
 fn load(device: &ID3D12Device) -> Result<Api, String> {
@@ -681,11 +702,7 @@ fn load(device: &ID3D12Device) -> Result<Api, String> {
         // SAFETY: an adapter description of the SDK's layout, alive for the call.
         let result = unsafe { supported(FEATURE_DLSS_G, &adapter) };
         if result != 0 {
-            return Err(format!(
-                "DLSS frame generation is not supported here: slIsFeatureSupported result {result} (sl_result.h: 2 the \
-                 driver is too old, 3 the system is, 4 hardware-accelerated GPU scheduling is off, 6 or 7 not on this \
-                 card)"
-            ));
+            return Err(support_error(result));
         }
         // SAFETY: the host device, which lives as long as the process.
         let result = unsafe { set_device(device.as_raw()) };
@@ -907,7 +924,7 @@ pub(crate) struct Tag<'a> {
 /// Tags frame `frame`'s depth, motion vectors and (if there is one) its
 /// HUD-less picture on `list`, which runs before its present: Streamline
 /// copies each there.
-pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vectors: Tag, hudless: Option<Tag>) -> bool {
+pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vectors: Tag, hudless: Option<Tag>, distortion: Option<Tag>) -> bool {
     let Some(api) = api() else { return false };
     let Some(token) = token(api, frame) else { return false };
     let resource = |t: &Tag| {
@@ -936,8 +953,9 @@ pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vect
         Some((resource(&depth), BUFFER_DEPTH, depth.extent)),
         Some((resource(&vectors), BUFFER_MOTION_VECTORS, vectors.extent)),
         hudless.as_ref().map(|h| (resource(h), BUFFER_HUDLESS, h.extent)),
+        distortion.as_ref().map(|d| (resource(d), BUFFER_DISTORTION, d.extent)),
     ];
-    let mut tags = std::array::from_fn::<ResourceTag, 3, _>(|_| ResourceTag {
+    let mut tags = std::array::from_fn::<ResourceTag, 4, _>(|_| ResourceTag {
         base: Base::new(Guid(0x4c6a5aad, 0xb445, 0x496c, [0x87, 0xff, 0x1a, 0xf3, 0x84, 0x5b, 0xe6, 0x53]), 1),
         resource: std::ptr::null_mut(),
         kind: 0,
@@ -1140,6 +1158,23 @@ pub(crate) fn dlssg_state() -> Option<(u32, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::{dlss_int8_ini, dlss_int8_modes};
+
+    #[test]
+    fn support_error_keeps_the_probe_result_and_only_its_remedy() {
+        for (code, hint) in [
+            (2, "NVIDIA driver"),
+            (3, "Update Windows"),
+            (4, "hardware-accelerated GPU scheduling"),
+            (6, "No supported GPU"),
+            (7, "Selected GPU unsupported"),
+            (123, "launcher.log"),
+        ] {
+            let reason = super::support_error(code);
+            assert!(reason.starts_with(&format!("slIsFeatureSupported result {code} - ")));
+            assert!(reason.contains(hint));
+            assert_eq!(reason.contains("GPU scheduling"), code == 4);
+        }
+    }
 
     #[test]
     fn streamline_falls_back_only_on_cache_access_denial() {
