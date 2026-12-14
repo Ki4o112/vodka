@@ -905,12 +905,9 @@ unsafe fn update_control_indices(base: u64, st: &mut EngineState, seat: Option<S
 /// paired with another source or a stick direction cannot stand in for a key.
 /// Only inactive mappings are absent. An active chord or an unreadable set
 /// still counts as an assignment when deciding whether to fill a missing key.
-unsafe fn active_pad_sources(base: u64, m: u64, enabled: bool) -> Option<u16> {
+unsafe fn active_pad_sources(base: u64, m: u64) -> Option<u16> {
     if unsafe { ((m + 0x41) as *const u8).read() } != 1 {
         return None;
-    }
-    if !enabled {
-        return Some(0);
     }
     let class = unsafe { (m as *const u64).read_unaligned() }.wrapping_sub(base);
     if !matches!(class, CLASS_PLAIN | CLASS_STEPS | CLASS_THRESHOLD) {
@@ -949,11 +946,20 @@ fn choose_pad_source(sources: u16, preferred: u8) -> Option<u8> {
     }
 }
 
+/// The four on-foot keys the Standard preset moves: sprint A to L3, crouch L3
+/// to B, jump X to A and reload B to X.
+const STANDARD_FOOT: [(u8, u8); 4] = [(6, 10), (10, 5), (7, 6), (5, 7)];
+
 #[derive(Default)]
 struct LayoutMasks {
     common: [u16; 14],
     specific: [u16; 14],
     observed: u16,
+    /// What the mappings of currently disabled actions read. A scene disables
+    /// actions it has no use for; their mappings still say which preset this
+    /// is. Only the Standard completion looks at these.
+    idle: [u16; 14],
+    idle_seen: u16,
 }
 
 impl LayoutMasks {
@@ -961,6 +967,31 @@ impl LayoutMasks {
         self.observed |= 1 << target.source;
         let masks = if target.specific { &mut self.specific } else { &mut self.common };
         masks[usize::from(target.source)] |= mask;
+    }
+
+    /// A mapping of a disabled action: it moves no key by itself.
+    fn idle(&mut self, target: LayoutTarget, mask: u16) {
+        if !target.specific {
+            self.idle_seen |= 1 << target.source;
+            self.idle[usize::from(target.source)] |= mask;
+        }
+    }
+
+    /// Every Standard move the game still maps reads as Standard, there is at
+    /// least one, and no other action holds a button one of the four takes.
+    fn reads_standard(&self) -> bool {
+        let ours = STANDARD_FOOT.iter().fold(0u16, |bits, &(from, _)| bits | 1 << from);
+        let taken = STANDARD_FOOT.iter().fold(0u16, |bits, &(_, to)| bits | 1 << to);
+        (self.observed | self.idle_seen) & ours != 0
+            && STANDARD_FOOT.iter().all(|&(from, to)| {
+                let i = usize::from(from);
+                if self.observed & (1 << from) != 0 {
+                    self.common[i] == 1 << to
+                } else {
+                    self.idle_seen & (1 << from) == 0 || self.idle[i] == 1 << to
+                }
+            })
+            && (0..14).all(|i| ours & (1 << i) != 0 || self.common[i] & taken == 0)
     }
 
     fn resolve(&self, seat: Option<Seat>) -> PadLayout {
@@ -971,18 +1002,15 @@ impl LayoutMasks {
                 layout.set(from as u8, to);
             }
         }
-        // In Standard, sprint moves A to L3, crouch L3 to B and jump X to A.
-        // When an interaction hides reload, literal B would duplicate crouch
-        // and leave X unreachable. Complete only this exact on-foot cycle
-        // from the current scan, without carrying a previous preset forward.
-        if seat == Some(Seat::None)
-            && self.common[6] == 1 << 10
-            && self.common[10] == 1 << 5
-            && self.common[7] == 1 << 6
-            && self.observed & (1 << 5) == 0
-            && !self.common.iter().any(|mask| mask & (1 << 7) != 0)
-        {
-            layout.set(5, 7);
+        // The title drops or disables actions it has no use for at the moment,
+        // and their keys fall back to the literal button: two keys on one
+        // button and none on another (#1972: no key for X for seconds on
+        // end). What is still mapped names the preset, so keep the rest
+        // where Standard has them, from the current scan only.
+        if seat == Some(Seat::None) && self.reads_standard() {
+            for (from, to) in STANDARD_FOOT {
+                layout.set(from, to);
+            }
         }
         layout
     }
@@ -994,9 +1022,13 @@ unsafe fn read_layout(base: u64, count: usize, cptr: u64, st: &EngineState, cand
     for &mapping in candidates {
         let ctl = unsafe { ((mapping + 0x18) as *const u16).read_unaligned() };
         if let Some(&Some(target)) = st.layout_targets.get(usize::from(ctl))
-            && let Some(mask) = unsafe { active_pad_sources(base, mapping, control_enabled(cptr, count, ctl)) }
+            && let Some(mask) = unsafe { active_pad_sources(base, mapping) }
         {
-            masks.include(target, mask);
+            if unsafe { control_enabled(cptr, count, ctl) } {
+                masks.include(target, mask);
+            } else {
+                masks.idle(target, mask);
+            }
         }
     }
     masks.resolve(st.layout_seat)
@@ -1839,9 +1871,9 @@ mod tests {
         mapping[0] = base + CLASS_PLAIN;
         mapping[2] = std::ptr::addr_of!(sources) as u64;
         let address = mapping.as_ptr() as u64;
-        assert_eq!(unsafe { active_pad_sources(base, address, true) }, None);
+        assert_eq!(unsafe { active_pad_sources(base, address) }, None);
         mapping[8] = 1 << 8; // active flag at +0x41
-        let mask = unsafe { active_pad_sources(base, mapping.as_ptr() as u64, true) }.unwrap();
+        let mask = unsafe { active_pad_sources(base, mapping.as_ptr() as u64) }.unwrap();
         assert_eq!(mask, 1 << 7);
         assert_eq!(choose_pad_source(mask, 5), Some(7));
         assert_eq!(choose_pad_source(mask | (1 << 5), 5), Some(5));
@@ -1903,6 +1935,90 @@ mod tests {
         assert_eq!(scan(&controls, &mappings), 7, "stale inactive candidate");
         controls[3][CONTROL_FLAGS_OFFSET as usize] = CONTROL_ENABLED_BIT;
         assert_eq!(scan(&controls, &mappings), 7, "no active reload");
+    }
+
+    #[test]
+    fn any_part_of_standard_keeps_the_rest_of_it() {
+        // Each of the four is mapped and enabled, mapped but disabled, or gone.
+        for states in 0..81u32 {
+            let mut masks = LayoutMasks::default();
+            let mut rest = states;
+            for (source, to) in STANDARD_FOOT {
+                let target = LayoutTarget { source, specific: false };
+                match rest % 3 {
+                    0 => masks.include(target, 1 << to),
+                    1 => masks.idle(target, 1 << to),
+                    _ => {}
+                }
+                rest /= 3;
+            }
+            let layout = masks.resolve(Some(Seat::None));
+            let got = STANDARD_FOOT.map(|(from, _)| layout.source(from));
+            // Nothing mapped at all names no preset.
+            let want = STANDARD_FOOT.map(|(from, to)| if states == 80 { from } else { to });
+            assert_eq!(got, want, "states {states}");
+        }
+    }
+
+    #[test]
+    fn a_fight_without_crouch_and_reload_leaves_x_on_a_key() {
+        // Only sprint and jump are assigned: crouch stayed on L3 beside
+        // sprint, reload stayed on B, and no key sent X.
+        let mut masks = LayoutMasks::default();
+        for (source, to) in [(6, 10), (7, 6)] {
+            masks.include(LayoutTarget { source, specific: false }, 1 << to);
+        }
+        let layout = masks.resolve(Some(Seat::None));
+        assert_eq!([6, 10, 7, 5].map(|from| layout.source(from)), [10, 5, 6, 7]);
+        let caps = larp_game::prompts::KeyCapLayout::foot(|from| layout.source(from));
+        assert_eq!(caps.foot_label(7), Some(5), "X shows the reload key");
+    }
+
+    #[test]
+    fn the_scan_reads_what_a_disabled_action_is_mapped_to() {
+        let base = 0x1_4000_0000;
+        let foot = Some(Seat::None);
+        let st = EngineState {
+            layout_seat: foot,
+            layout_targets: ["INPUT_SPRINT", "INPUT_JUMP", "INPUT_RELOAD"]
+                .map(|name| layout_target(foot, joaat(name))).to_vec(),
+            ..Default::default()
+        };
+        // Sprint on L3 and jump on A, enabled; reload disabled.
+        let mut controls = [[0u8; CONTROL_SIZE]; 3];
+        controls[0][CONTROL_FLAGS_OFFSET as usize] = CONTROL_ENABLED_BIT;
+        controls[1][CONTROL_FLAGS_OFFSET as usize] = CONTROL_ENABLED_BIT;
+        // Standard's X, then Classic's B.
+        for (reload, want) in [(0x3007, 7), (0x3005, 5)] {
+            let entries = [[0x300a, NO_SOURCE, 0], [0x3006, NO_SOURCE, 0], [reload, NO_SOURCE, 0]];
+            let sets = entries.each_ref().map(|entry| [1u64 | (1 << 32), entry.as_ptr() as u64]);
+            let mut mappings = [[0u64; 9]; 3];
+            for (i, mapping) in mappings.iter_mut().enumerate() {
+                mapping[0] = base + CLASS_PLAIN;
+                mapping[2] = sets[i].as_ptr() as u64;
+                mapping[3] = i as u64;
+                mapping[8] = 1 << 8;
+            }
+            let candidates = mappings.each_ref().map(|mapping| mapping.as_ptr() as u64);
+            let layout = unsafe { read_layout(base, controls.len(), controls.as_ptr() as u64, &st, &candidates) };
+            assert_eq!(layout.source(5), want);
+        }
+    }
+
+    #[test]
+    fn a_disabled_mapping_that_is_not_standard_completes_nothing() {
+        // Classic's reload on B, or a mapping that cannot be read.
+        for other in [1 << 5, 0] {
+            let mut masks = LayoutMasks::default();
+            masks.include(LayoutTarget { source: 6, specific: false }, 1 << 10);
+            masks.idle(LayoutTarget { source: 5, specific: false }, other);
+            let layout = masks.resolve(Some(Seat::None));
+            assert_eq!([10, 7, 5].map(|from| layout.source(from)), [10, 7, 5]);
+        }
+        // Classic itself, with part of it gone.
+        let mut masks = LayoutMasks::default();
+        masks.include(LayoutTarget { source: 6, specific: false }, 1 << 6);
+        assert_eq!(masks.resolve(Some(Seat::None)), PadLayout::default());
     }
 
     #[test]
