@@ -2414,4 +2414,3 @@ mod tests {
         assert!(soft_clamp(-0.5, lim) > -lim);
     }
 }
-
